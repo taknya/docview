@@ -1,5 +1,6 @@
 // Illustrate：共有ドライブのEngineering以下のHTMLを配信する、machineに1つの常駐service。
 // 設定（人の値）はLocal Stateの`config/services/illustrate.json`、runtime・processの記録は`state/services/illustrate/`に置く。
+// 外部公開のtunnel（ngrok）の設定は、設定の`tunnel`に持つ。
 
 import { type ChildProcess, spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
@@ -49,6 +50,11 @@ export interface IllustratePaths {
   process: string;
   log: string;
   serviceLock: string;
+  /** 外部公開のngrokの記録・lock・log、起動のたびに書き直すTraffic Policy */
+  tunnelRecord: string;
+  tunnelLock: string;
+  tunnelLog: string;
+  trafficPolicy: string;
 }
 
 export interface IllustrateConfig {
@@ -58,8 +64,9 @@ export interface IllustrateConfig {
   urlHost: string;
   port: number;
   engineeringRoot: string;
-  stateRoot: string;
   healthPath: string;
+  /** 外部公開のtunnel。公開しないなら無い */
+  tunnel?: { domain: string; trafficPolicy: unknown };
 }
 
 export interface IllustrateHealth {
@@ -98,6 +105,10 @@ export function illustratePaths(localState: LocalState): IllustratePaths {
     process: path.join(root, 'process.json'),
     log: path.join(root, 'server.log'),
     serviceLock: path.join(root, '.service.lock'),
+    tunnelRecord: path.join(root, 'ngrok.json'),
+    tunnelLock: path.join(root, '.tunnel.lock'),
+    tunnelLog: path.join(root, 'ngrok.log'),
+    trafficPolicy: path.join(root, 'traffic-policy.json'),
   };
 }
 
@@ -129,15 +140,16 @@ export function configureIllustrate({
   const resolvedEngineeringRoot = validateEngineeringRoot(engineeringRoot);
   mkdirSync(paths.root, { recursive: true, mode: 0o700 });
   mkdirSync(path.dirname(paths.config), { recursive: true, mode: 0o700 });
-  const config = {
+  const previous = readJsonFile<Partial<IllustrateConfig>>(paths.config, 'Illustrate config');
+  const config: IllustrateConfig = {
     schemaVersion: ILLUSTRATE_CONFIG_SCHEMA,
     serviceId: ILLUSTRATE_ID,
     host: '127.0.0.1',
     urlHost: 'localhost',
     port: DEFAULT_ILLUSTRATE_PORT,
     engineeringRoot: resolvedEngineeringRoot,
-    stateRoot: paths.root,
     healthPath: '/__health',
+    ...(previous?.tunnel ? { tunnel: previous.tunnel } : {}),
   };
   writeJsonAtomic(paths.config, config);
   return config;
@@ -168,9 +180,7 @@ export function loadIllustrateConfig(localState: LocalState): IllustrateConfig {
       `Illustrate config is missing or invalid: ${paths.config}. Run illustrate configure.`,
     );
   }
-  const engineeringRoot = validateEngineeringRoot(config.engineeringRoot);
-  // stateRootは置き場から決まる。記録された値（置き場を移す前のpath）は使わない
-  return { ...config, engineeringRoot, stateRoot: paths.root };
+  return { ...config, engineeringRoot: validateEngineeringRoot(config.engineeringRoot) };
 }
 
 export interface ResolvedIllustrateFile {
@@ -387,7 +397,7 @@ function spawnRuntime({
       detached,
       env: {
         ...process.env,
-        ILLUSTRATE_CONFIG: JSON.stringify({ ...config, port }),
+        ILLUSTRATE_CONFIG: JSON.stringify({ ...config, tunnel: undefined, port }),
         ILLUSTRATE_SOURCE_TREE_SHA: runtime.sourceTreeSha,
       },
       stdio: ['ignore', output, output],

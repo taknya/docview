@@ -88,6 +88,21 @@ test('設定は人の値の置き場config/services/illustrate.jsonにあり、�
   assert.equal(existsSync(path.join(paths.root, 'config.json')), false, 'stateには置かない');
 });
 
+test('configureし直しても、設定のtunnelは残す', (t) => {
+  const { localState, engineeringRoot } = setup(t);
+  const tunnel = { domain: 'vc.example.com', trafficPolicy: { on_http_request: [] } };
+  configureIllustrate({ localState, engineeringRoot });
+  const paths = illustratePaths(localState);
+  writeFileSync(
+    paths.config,
+    JSON.stringify({ ...JSON.parse(readFileSync(paths.config, 'utf8')), tunnel }),
+  );
+
+  configureIllustrate({ localState, engineeringRoot });
+
+  assert.deepEqual(loadIllustrateConfig(localState).tunnel, tunnel);
+});
+
 test('共有ドライブのEngineering以外のdirectoryは公開rootに設定できない', (t) => {
   const { base, localState, engineeringRoot } = setup(t);
   const wrong = path.join(base, 'Engineering');
@@ -114,33 +129,11 @@ test('schemaの合わない設定は読まず、configureし直すよう案内�
       urlHost: 'localhost',
       port: 41783,
       issuesRoot: path.join(engineeringRoot, 'Issues'),
-      stateRoot: paths.root,
       healthPath: '/__health',
     }),
   );
 
   assert.throws(() => loadIllustrateConfig(localState), /Run illustrate configure/);
-});
-
-test('設定に記録されたstateRootが今の置き場と違っても（置き場を移した後）、今の置き場から決めて読む', (t) => {
-  const { localState, engineeringRoot } = setup(t);
-  const paths = illustratePaths(localState);
-  mkdirSync(path.dirname(paths.config), { recursive: true });
-  writeFileSync(
-    paths.config,
-    JSON.stringify({
-      schemaVersion: 3,
-      serviceId: 'sapilio.illustrate',
-      host: '127.0.0.1',
-      urlHost: 'localhost',
-      port: 41783,
-      engineeringRoot,
-      stateRoot: '/somewhere/else/illustrate',
-      healthPath: '/__health',
-    }),
-  );
-
-  assert.equal(loadIllustrateConfig(localState).stateRoot, paths.root);
 });
 
 test('issueとprojectのHTMLを、local file URLと識別子のfile routeへ解決する', (t) => {

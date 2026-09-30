@@ -14,17 +14,12 @@ import path from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import {
-  FakeRunner,
-  LocalState,
-  ngrokRecordFile,
-  readTunnel,
-  tunnelPaths,
-  writeJsonAtomic,
-} from '@sapilio/dev';
-import { DOMAINS, fakeNgrok, writeTunnelConfig } from '@sapilio/dev/fake-ngrok';
+import { FakeRunner, LocalState, readJsonFile, writeJsonAtomic } from '@sapilio/dev';
+import { fakeNgrok } from '@sapilio/dev/fake-ngrok';
 
+import { TUNNEL_DOMAIN, writeIllustrateConfig } from './fixtures/tunnel-config.ts';
 import { buildProgram, createContext, runCli } from './program.ts';
+import { illustratePaths } from './service.ts';
 
 // serverは起動しない。固定portの常駐serverに触れる`status`・`ensure-running`はここでは確かめない。
 
@@ -59,7 +54,11 @@ function setup(t: TestContext) {
     const code = await runCli(argv, context);
     return { code, stderr, output: stdout ? JSON.parse(stdout) : null };
   };
-  return { localState, engineeringRoot, fake, program: () => buildProgram(context), run };
+  return { base, localState, engineeringRoot, fake, program: () => buildProgram(context), run };
+}
+
+function record(localState: LocalState) {
+  return readJsonFile<{ domain: string }>(illustratePaths(localState).tunnelRecord);
 }
 
 test('命令は、配信の設定・起動・状態・外部公開・maintenance', (t) => {
@@ -94,7 +93,7 @@ test('configureは--confirmを要り、共有ドライブのEngineeringを設定
 });
 
 test('resolveはlocal fileとserverのURLを返し、--externalはtunnelが設定どおりのときだけ返す', async (t) => {
-  const { localState, engineeringRoot, run } = setup(t);
+  const { base, localState, engineeringRoot, run } = setup(t);
   await run('configure', '--engineering-root', engineeringRoot, '--confirm');
 
   const resolved = await run('resolve', '--id', 'SOL-7', '--file', 'mock.html');
@@ -103,7 +102,7 @@ test('resolveはlocal fileとserverのURLを返し、--externalはtunnelが設�
   assert.equal(resolved.output.serverUrl, 'http://localhost:41783/SOL-7/mock.html');
   assert.equal(resolved.output.externalUrl, undefined);
 
-  writeTunnelConfig(localState);
+  writeIllustrateConfig(localState, base);
   const external = ['resolve', '--id', 'SOL-7', '--file', 'mock.html', '--external'];
   const notRunning = await run(...external);
   assert.equal(notRunning.code, 1);
@@ -113,10 +112,10 @@ test('resolveはlocal fileとserverのURLを返し、--externalはtunnelが設�
     role: 'illustrate',
     pid: 1,
     nonce: 'nonce-1',
-    domain: DOMAINS.illustrate,
+    domain: TUNNEL_DOMAIN,
     upstream: 'http://127.0.0.1:41783',
   };
-  const roleFile = ngrokRecordFile(localState, 'illustrate');
+  const roleFile = illustratePaths(localState).tunnelRecord;
   writeJsonAtomic(roleFile, { ...illustrateTunnel, upstream: 'http://localhost:9999' });
   const mismatched = await run(...external);
   assert.equal(mismatched.code, 1);
@@ -125,7 +124,7 @@ test('resolveはlocal fileとserverのURLを返し、--externalはtunnelが設�
   writeJsonAtomic(roleFile, illustrateTunnel);
   const running = await run(...external);
   assert.equal(running.code, 0, running.stderr);
-  assert.equal(running.output.externalUrl, `https://${DOMAINS.illustrate}/SOL-7/mock.html`);
+  assert.equal(running.output.externalUrl, `https://${TUNNEL_DOMAIN}/SOL-7/mock.html`);
 });
 
 test('installは--shaのsource treeをruntimeとして登録する', async (t) => {
@@ -140,15 +139,15 @@ test('installは--shaのsource treeをruntimeとして登録する', async (t) =
 });
 
 test('publishは確認flagなしでtunnelを起こし、動いていれば使い回す', async (t) => {
-  const { localState, fake, run } = setup(t);
-  writeTunnelConfig(localState);
+  const { base, localState, fake, run } = setup(t);
+  writeIllustrateConfig(localState, base);
 
   const first = await run('publish');
   assert.equal(first.code, 0, first.stderr);
   assert.equal(first.output.command, 'illustrate publish');
   assert.equal(first.output.action, 'start');
-  assert.equal(first.output.url, `https://${DOMAINS.illustrate}`);
-  assert.equal(readTunnel(localState, 'illustrate')?.domain, DOMAINS.illustrate);
+  assert.equal(first.output.url, `https://${TUNNEL_DOMAIN}`);
+  assert.equal(record(localState)?.domain, TUNNEL_DOMAIN);
 
   const second = await run('publish');
   assert.equal(second.code, 0, second.stderr);
@@ -157,8 +156,10 @@ test('publishは確認flagなしでtunnelを起こし、動いていれば使い
 });
 
 test('publishは、Google OAuthのallow-listが無ければ終了code 1で止まり、tunnelを起こさない', async (t) => {
-  const { localState, fake, run } = setup(t);
-  writeTunnelConfig(localState, { on_http_request: [{ actions: [{ type: 'deny' }] }] });
+  const { base, localState, fake, run } = setup(t);
+  writeIllustrateConfig(localState, base, {
+    trafficPolicy: { on_http_request: [{ actions: [{ type: 'deny' }] }] },
+  });
 
   const result = await run('publish');
 
@@ -168,8 +169,8 @@ test('publishは、Google OAuthのallow-listが無ければ終了code 1で止ま
 });
 
 test('unpublishは確認flagなしでtunnelを止め、公開していなくても成功する', async (t) => {
-  const { localState, fake, run } = setup(t);
-  writeTunnelConfig(localState);
+  const { base, localState, fake, run } = setup(t);
+  writeIllustrateConfig(localState, base);
   await run('publish');
 
   const stopped = await run('unpublish');
@@ -177,7 +178,7 @@ test('unpublishは確認flagなしでtunnelを止め、公開していなくて�
   assert.equal(stopped.output.command, 'illustrate unpublish');
   assert.equal(stopped.output.stopped, true);
   assert.equal(fake.killed.length, 1);
-  assert.equal(readTunnel(localState, 'illustrate'), null);
+  assert.equal(record(localState), null);
 
   const again = await run('unpublish');
   assert.equal(again.code, 0, again.stderr);
