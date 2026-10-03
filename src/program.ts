@@ -30,7 +30,7 @@ import {
 import { illustrateExternalUrl, publishIllustrate, unpublishIllustrate } from './tunnel.ts';
 
 /** commandが使う環境。testは、ここを差し替えて外部commandとngrokを偽物にする */
-export interface IllustrateContext {
+interface IllustrateContext {
   cwd: string;
   env: NodeJS.ProcessEnv;
   runner: Runner;

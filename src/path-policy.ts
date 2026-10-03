@@ -96,7 +96,7 @@ function assertInside(parent: string, child: string): void {
   }
 }
 
-export interface ServedFile {
+interface ServedFile {
   absolutePath: string;
   relativeFile: string;
   extension: string;

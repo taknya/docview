@@ -33,16 +33,16 @@ import {
 } from '@sapilio/dev';
 import { resolveServedFile, routeForServedFile } from './path-policy.ts';
 
-export const ILLUSTRATE_ID = 'sapilio.illustrate';
-export const ILLUSTRATE_HEALTH_SCHEMA = 3;
+const ILLUSTRATE_ID = 'sapilio.illustrate';
+const ILLUSTRATE_HEALTH_SCHEMA = 3;
 const ILLUSTRATE_CONFIG_SCHEMA = 3;
-export const DEFAULT_ILLUSTRATE_PORT = 41783;
+const DEFAULT_ILLUSTRATE_PORT = 41783;
 
 const SOURCE_DIRECTORY = path.dirname(fileURLToPath(import.meta.url));
 /** runtime directoryへcopyするfile。互いだけをimportし、単独の`node runtime-server.ts`で動く */
 const RUNTIME_FILES = ['runtime-server.ts', 'path-policy.ts'];
 
-export interface IllustratePaths {
+interface IllustratePaths {
   root: string;
   config: string;
   runtime: string;
@@ -69,7 +69,7 @@ export interface IllustrateConfig {
   tunnel?: { domain: string; trafficPolicy: unknown };
 }
 
-export interface IllustrateHealth {
+interface IllustrateHealth {
   schemaVersion?: number;
   serviceId?: string;
   sourceTreeSha?: string;
@@ -183,7 +183,7 @@ export function loadIllustrateConfig(localState: LocalState): IllustrateConfig {
   return { ...config, engineeringRoot: validateEngineeringRoot(config.engineeringRoot) };
 }
 
-export interface ResolvedIllustrateFile {
+interface ResolvedIllustrateFile {
   id: string;
   file: string;
   absolutePath: string;
@@ -254,7 +254,7 @@ function verifyRuntimeBundle(runtimeDirectory: string): boolean {
   return true;
 }
 
-export interface InstallRuntimeRequest {
+interface InstallRuntimeRequest {
   localState: LocalState;
   sourceRoot: string;
   sha?: string | undefined;
@@ -415,7 +415,7 @@ function spawnRuntime({
   return { child, identity };
 }
 
-export interface IllustrateStatus {
+interface IllustrateStatus {
   running: boolean;
   reusable: boolean;
   health: IllustrateHealth | null;
