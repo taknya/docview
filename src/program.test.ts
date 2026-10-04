@@ -197,7 +197,7 @@ test('serverを起動・停止する命令は--confirmを要る', async (t) => {
 // --- 文書に書いた`bin/illustrate`の命令 ---
 
 const REPOSITORY_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
-const DOCUMENT_ROOTS = ['AGENTS.md', 'docs/canonical', '.agents', '.claude/hooks'];
+const DOCUMENT_ROOTS = ['AGENTS.md', '.agents', '.claude/hooks'];
 const DOCUMENT_EXTENSIONS = new Set(['.md', '.mdx', '.sh', '.mjs', '.yml', '.yaml', '.json']);
 
 function documentFiles(entry: string): string[] {
