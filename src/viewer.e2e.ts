@@ -15,11 +15,11 @@ function setup(t: TestContext) {
   const base = realpathSync(mkdtempSync(path.join(tmpdir(), 'sapilio-illustrate-e2e-')));
   t.after(() => rmSync(base, { recursive: true, force: true }));
   const engineeringRoot = path.join(base, 'Engineering');
-  const write = (id: string, file: string, title: string) => {
+  const write = (id: string, file: string, title: string, body = `<p>${title}</p>`) => {
     mkdirSync(path.join(engineeringRoot, 'Issues', id), { recursive: true });
     writeFileSync(
       path.join(engineeringRoot, 'Issues', id, file),
-      `<!doctype html><title>${title}</title><p>${title}</p>`,
+      `<!doctype html><title>${title}</title>${body}`,
     );
   };
   return { engineeringRoot, write };
@@ -152,4 +152,143 @@ test('新しい図解が届くと本文の上にバナーが重なって出て�
   await page.getByRole('button', { name: '見る' }).click();
   await banner.waitFor({ state: 'hidden' });
   assert.equal(await page.locator('iframe').getAttribute('src'), '/SOL-3/c.html');
+});
+
+const railWidth = async (page: Page) => Math.round((await box(page, '.rail')).width);
+
+// 境目（`#grip`）の中心。ここを掴んで動かす
+async function gripPoint(page: Page) {
+  const grip = await box(page, '#grip');
+  return { x: grip.x + grip.width / 2, y: grip.y + 200 };
+}
+
+test('境目をドラッグすると幅が変わり、200px未満には縮まず480pxを超えて広がらず、ダブルクリックで280pxに戻り、再読み込みしても覚えている', async (t) => {
+  const { engineeringRoot, write } = setup(t);
+  write('SOL-1', 'a.html', '図解A');
+  const viewer = await startViewer(t, engineeringRoot);
+  const page = await viewer.open({ width: 1000, height: 700 });
+  assert.equal(await railWidth(page), 280);
+
+  const from = await gripPoint(page);
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(350, from.y, { steps: 4 });
+  assert.equal(await railWidth(page), 350);
+  await page.mouse.move(150, from.y, { steps: 4 });
+  assert.equal(await railWidth(page), 200);
+  await page.mouse.move(900, from.y, { steps: 4 });
+  assert.equal(await railWidth(page), 480);
+  await page.mouse.move(360, from.y, { steps: 4 });
+  await page.mouse.up();
+  assert.equal(await railWidth(page), 360);
+
+  await page.reload();
+  await page.waitForFunction(() => document.querySelector('iframe')?.getAttribute('src'));
+  assert.equal(await railWidth(page), 360);
+
+  await page.locator('#grip').dblclick();
+  assert.equal(await railWidth(page), 280);
+  await page.reload();
+  await page.waitForFunction(() => document.querySelector('iframe')?.getAttribute('src'));
+  assert.equal(await railWidth(page), 280);
+});
+
+test('120px未満まで引くとその場で閉じ、引き戻すと開き、閉じたまま離すと閉じたままで、◧で閉じる前の幅に開き直す', async (t) => {
+  const { engineeringRoot, write } = setup(t);
+  write('SOL-1', 'a.html', '図解A');
+  const viewer = await startViewer(t, engineeringRoot);
+  const page = await viewer.open({ width: 1000, height: 700 });
+  const closed = () => page.locator('#viewer').evaluate((el) => el.classList.contains('collapsed'));
+
+  const from = await gripPoint(page);
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(330, from.y, { steps: 3 });
+  await page.mouse.move(100, from.y, { steps: 5 });
+  assert.equal(await closed(), true);
+  assert.equal(Math.round((await box(page, 'iframe')).width), 1000);
+  await page.mouse.move(300, from.y, { steps: 5 });
+  assert.equal(await closed(), false);
+  assert.equal(await railWidth(page), 300);
+  await page.mouse.move(60, from.y, { steps: 5 });
+  await page.mouse.up();
+  assert.equal(await closed(), true);
+
+  await page.reload();
+  await page.waitForFunction(() => document.querySelector('iframe')?.getAttribute('src'));
+  assert.equal(await closed(), true);
+  assert.equal(await page.locator('#grip').isVisible(), false);
+
+  await page.click('#toggle');
+  assert.equal(await closed(), false);
+  const reopened = await railWidth(page);
+  assert.ok(reopened >= 200 && reopened <= 480, `閉じる前の幅で開かない: ${reopened}`);
+});
+
+test('境目はキーボードでも動き、閉じているときと幅700px以下では出ない', async (t) => {
+  const { engineeringRoot, write } = setup(t);
+  write('SOL-1', 'a.html', '図解A');
+  const viewer = await startViewer(t, engineeringRoot);
+  const page = await viewer.open({ width: 1000, height: 700 });
+  const grip = page.getByRole('separator', { name: 'サイドバーの幅' });
+
+  await grip.focus();
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await railWidth(page), 296);
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowLeft');
+  assert.equal(await railWidth(page), 264);
+  await page.keyboard.press('Home');
+  assert.equal(await railWidth(page), 200);
+  assert.equal(await grip.getAttribute('aria-valuenow'), '200');
+  await page.keyboard.press('End');
+  assert.equal(await railWidth(page), 480);
+  assert.equal(await grip.getAttribute('aria-valuemin'), '200');
+  assert.equal(await grip.getAttribute('aria-valuemax'), '480');
+
+  await page.click('#toggle');
+  assert.equal(await grip.isVisible(), false);
+  await page.click('#toggle');
+  assert.equal(await grip.isVisible(), true);
+
+  const narrow = await viewer.open({ width: 420, height: 700 });
+  assert.equal(await narrow.locator('#grip').isVisible(), false);
+});
+
+test('見ているファイルが書き換わるとバナーなしでその場で最新になりスクロール位置を保ち、別のファイルが届くとバナーで知らせるだけで切り替えない', async (t) => {
+  const { engineeringRoot, write } = setup(t);
+  const tall = (version: string) =>
+    `<p id="v">${version}</p>${Array.from({ length: 80 }, (_, i) => `<p>${i}</p>`).join('')}`;
+  write('SOL-1', 'a.html', '図解A', tall('版1'));
+  const viewer = await startViewer(t, engineeringRoot);
+  const page = await viewer.open({ width: 1000, height: 600 });
+  const frame = page.frameLocator('#frame');
+  await frame.locator('#v').waitFor();
+  assert.equal(await frame.locator('#v').innerText(), '版1');
+  await page
+    .locator('#frame')
+    .evaluate((el) => (el as HTMLIFrameElement).contentWindow?.scrollTo(0, 300));
+  const before = await page
+    .locator('#frame')
+    .evaluate((el) => (el as HTMLIFrameElement).contentWindow?.scrollY);
+  assert.equal(before, 300);
+
+  write('SOL-1', 'a.html', '図解A', tall('版2'));
+  await page.waitForFunction(
+    () =>
+      (document.getElementById('frame') as HTMLIFrameElement).contentDocument?.getElementById('v')
+        ?.textContent === '版2',
+    undefined,
+    { timeout: POLL_WAIT_MS },
+  );
+  await page.waitForTimeout(500);
+  assert.equal(await page.locator('#banner').isVisible(), false);
+  assert.equal(
+    await page.locator('#frame').evaluate((el) => (el as HTMLIFrameElement).contentWindow?.scrollY),
+    300,
+  );
+
+  write('SOL-2', 'b.html', '図解B');
+  await page.locator('#banner').waitFor({ state: 'visible', timeout: POLL_WAIT_MS });
+  assert.equal(await page.locator('#frame').getAttribute('src'), '/SOL-1/a.html');
 });
