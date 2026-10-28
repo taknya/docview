@@ -3,10 +3,12 @@ export interface Entry {
   file: string;
   mtime: number;
   title?: string;
+  issueTitle?: string;
 }
 export interface Group {
   id: string;
   latest: number;
+  title?: string;
   files: Entry[];
 }
 export function entryKey(entry: Entry): string;
@@ -21,3 +23,5 @@ export function groupEntries(
 ): Group[];
 export function stepKey(keys: readonly string[], current: string | null, delta: number): string | null;
 export function formatTime(mtime: number): string;
+export function shortId(id: string): string;
+export function formatAgo(mtime: number, now?: number): string;

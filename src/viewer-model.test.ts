@@ -3,12 +3,14 @@ import test from 'node:test';
 
 import {
   detectArrival,
+  formatAgo,
   entryKey,
   groupEntries,
   hashFor,
   keyFromHash,
   latestEntry,
   routeFor,
+  shortId,
   stepKey,
 } from './viewer-model.js';
 
@@ -105,4 +107,47 @@ test('前後への移動は、並んでいる順で端で止まる', () => {
   assert.equal(stepKey(keys, 'a', -1), 'a');
   assert.equal(stepKey(keys, null, 1), 'a');
   assert.equal(stepKey([], 'a', 1), null);
+});
+
+test('shortIdは、issueとprojectの「SOL-」を外す', () => {
+  assert.equal(shortId('SOL-1553'), '1553');
+  assert.equal(shortId('P-SOL-5'), 'P-5');
+});
+
+test('formatAgoは、境目の値ごとに「たった今・N分前・N時間前・昨日・N日前・M/D」を返す', () => {
+  const now = new Date(2026, 9, 28, 12, 0, 0).getTime();
+  const ago = (ms: number) => formatAgo(now - ms, now);
+  const second = 1000;
+  const minute = 60 * second;
+  const hour = 60 * minute;
+  const day = 24 * hour;
+  assert.equal(ago(59 * second), 'たった今');
+  assert.equal(ago(-5 * second), 'たった今');
+  assert.equal(ago(minute), '1分前');
+  assert.equal(ago(59 * minute), '59分前');
+  assert.equal(ago(hour), '1時間前');
+  assert.equal(ago(23 * hour), '23時間前');
+  assert.equal(ago(24 * hour), '昨日');
+  assert.equal(ago(47 * hour), '昨日');
+  assert.equal(ago(48 * hour), '2日前');
+  assert.equal(ago(6 * day), '6日前');
+  assert.equal(ago(7 * day), '10/21');
+});
+
+test('groupEntriesは、issueのタイトルを、中のファイルが持っているものから引き継ぐ', () => {
+  const groups = groupEntries(
+    [
+      { id: 'SOL-9', file: 'a.html', mtime: 2 },
+      { id: 'SOL-9', file: 'b.html', mtime: 1, issueTitle: '九番' },
+      { id: 'SOL-8', file: 'a.html', mtime: 3 },
+    ],
+    { sortBy: 'time', desc: true },
+  );
+  assert.deepEqual(
+    groups.map((group) => [group.id, group.title]),
+    [
+      ['SOL-8', undefined],
+      ['SOL-9', '九番'],
+    ],
+  );
 });

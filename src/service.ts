@@ -45,6 +45,7 @@ const RUNTIME_FILES = [
   'runtime-server.ts',
   'path-policy.ts',
   'index-scan.ts',
+  'issue-titles.ts',
   'viewer.html',
   'viewer-model.js',
 ];
@@ -404,6 +405,12 @@ async function waitForHealth(
   return null;
 }
 
+/** issueのタイトルをLinearから取るときに、keyを渡してくれるcommand。無ければ空（タイトルは出ず、番号だけで動く） */
+function secretRunPath(): string {
+  const candidate = path.resolve(SOURCE_DIRECTORY, '../../../bin/secret-run');
+  return existsSync(candidate) ? candidate : '';
+}
+
 function spawnRuntime({
   paths,
   config,
@@ -429,6 +436,7 @@ function spawnRuntime({
         ...process.env,
         ILLUSTRATE_CONFIG: JSON.stringify({ ...config, tunnel: undefined, port }),
         ILLUSTRATE_SOURCE_TREE_SHA: runtime.sourceTreeSha,
+        ILLUSTRATE_SECRET_RUN: secretRunPath(),
       },
       stdio: ['ignore', output, output],
     },

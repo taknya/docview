@@ -62,7 +62,7 @@ export function groupEntries(entries, { query = '', sortBy, desc }) {
   }
   const groups = [...byId].map(([id, files]) => {
     files.sort((a, b) => b.mtime - a.mtime || a.file.localeCompare(b.file));
-    return { id, latest: files[0].mtime, files };
+    return { id, latest: files[0].mtime, title: files.find((file) => file.issueTitle)?.issueTitle, files };
   });
   const direction = desc ? -1 : 1;
   groups.sort((a, b) => {
@@ -89,4 +89,23 @@ export function formatTime(mtime) {
   const date = new Date(mtime);
   const two = (value) => String(value).padStart(2, '0');
   return `${two(date.getMonth() + 1)}-${two(date.getDate())} ${two(date.getHours())}:${two(date.getMinutes())}`;
+}
+
+/** 番号の表示。issueもprojectも、「SOL-」を外す（`SOL-1553`→`1553`、`P-SOL-5`→`P-5`） */
+export function shortId(id) {
+  return id.replace('SOL-', '');
+}
+
+/** 「何分前」の表示。1分未満は「たった今」、24時間までは時間、48時間までは「昨日」、7日までは日、それ以上は`M/D` */
+export function formatAgo(mtime, now = Date.now()) {
+  const minutes = Math.floor((now - mtime) / 60000);
+  if (minutes < 1) return 'たった今';
+  if (minutes < 60) return `${minutes}分前`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}時間前`;
+  if (hours < 48) return '昨日';
+  const days = Math.floor(hours / 24);
+  if (days < 7) return `${days}日前`;
+  const date = new Date(mtime);
+  return `${date.getMonth() + 1}/${date.getDate()}`;
 }

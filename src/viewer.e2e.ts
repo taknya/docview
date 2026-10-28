@@ -2,7 +2,8 @@
 // `bin/npm run test:illustrate-viewer -w tools`で走らせる
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import http from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
@@ -25,11 +26,14 @@ function setup(t: TestContext) {
   return { engineeringRoot, write };
 }
 
-async function startViewer(t: TestContext, engineeringRoot: string) {
+async function startViewer(t: TestContext, engineeringRoot: string, env: NodeJS.ProcessEnv = {}) {
   const port = 52000 + Math.floor(Math.random() * 5000);
   const child = spawn(process.execPath, [path.join(import.meta.dirname, 'runtime-server.ts')], {
     env: {
       ...process.env,
+      LINEAR_API_KEY: '',
+      ILLUSTRATE_SECRET_RUN: '',
+      ...env,
       ILLUSTRATE_CONFIG: JSON.stringify({
         schemaVersion: 3,
         serviceId: 'sapilio.illustrate',
@@ -324,3 +328,75 @@ for (const mode of [
     );
   });
 }
+
+async function startFakeLinear(t: TestContext, titles: Record<number, string>) {
+  const server = http.createServer((request, response) => {
+    let body = '';
+    request.on('data', (chunk) => {
+      body += chunk;
+    });
+    request.on('end', () => {
+      const numbers = [...String(JSON.parse(body).query).matchAll(/\d+/g)].map((m) => Number(m[0]));
+      const nodes = Object.entries(titles)
+        .filter(([number]) => numbers.includes(Number(number)))
+        .map(([number, title]) => ({ number: Number(number), title }));
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end(JSON.stringify({ data: { issues: { nodes } } }));
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  return `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+}
+
+const MINUTE = 60 * 1000;
+function touch(engineeringRoot: string, id: string, file: string, minutesAgo: number) {
+  const time = new Date(Date.now() - minutesAgo * MINUTE);
+  utimesSync(path.join(engineeringRoot, 'Issues', id, file), time, time);
+}
+
+test('左パネルの見出しは、「SOL-」と「N件」を出さず、薄い番号・issueのタイトル・「N分前」を出し、行の時刻も「N分前」で出す', async (t) => {
+  const { engineeringRoot, write } = setup(t);
+  write('SOL-1553', 'a.html', '図解A');
+  write('SOL-1553', 'b.html', '図解B');
+  touch(engineeringRoot, 'SOL-1553', 'a.html', 5);
+  touch(engineeringRoot, 'SOL-1553', 'b.html', 125);
+  const longTitle = 'とても長いissueのタイトル。'.repeat(8);
+  const url = await startFakeLinear(t, { 1553: longTitle });
+  const viewer = await startViewer(t, engineeringRoot, {
+    LINEAR_API_KEY: 'test-key',
+    ILLUSTRATE_LINEAR_API_URL: url,
+  });
+  const page = await viewer.open({ width: 1000, height: 700 });
+  const head = page.locator('.grp > .h').first();
+  await page.waitForFunction(() => document.querySelector('.grp > .h .tt'), undefined, {
+    timeout: POLL_WAIT_MS,
+  });
+
+  assert.equal((await head.locator('.no').innerText()).trim(), '1553');
+  assert.equal((await head.locator('.tt').innerText()).trim(), longTitle);
+  assert.equal(await head.locator('.tt').getAttribute('title'), longTitle);
+  assert.equal(await head.locator('.ago').innerText(), '5分前');
+  const railText = await page.locator('.rail').innerText();
+  assert.equal(railText.includes('SOL-'), false);
+  assert.equal(/\d+件/.test(railText), false);
+  // タイトルは2行で切る
+  const lines = await head.locator('.tt').evaluate((el) => {
+    const style = getComputedStyle(el);
+    return Math.round(el.getBoundingClientRect().height / Number.parseFloat(style.lineHeight));
+  });
+  assert.equal(lines, 2);
+  const rows = page.locator('.f small');
+  assert.equal(await rows.nth(0).innerText(), '5分前');
+  assert.equal(await rows.nth(1).innerText(), '2時間前');
+});
+
+test('issueのタイトルが取れないときは、番号だけを出す', async (t) => {
+  const { engineeringRoot, write } = setup(t);
+  write('SOL-1553', 'a.html', '図解A');
+  const viewer = await startViewer(t, engineeringRoot);
+  const page = await viewer.open({ width: 1000, height: 700 });
+  const head = page.locator('.grp > .h').first();
+  assert.equal((await head.locator('.no').innerText()).trim(), '1553');
+  assert.equal(await head.locator('.tt').count(), 0);
+});

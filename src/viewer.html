@@ -23,9 +23,12 @@ input,select,button{font:inherit;color:var(--fg)}
 .sortrow{display:flex;gap:6px;margin-top:6px}
 .sortrow select,.sortrow button{padding:3px 8px;border:1px solid var(--line);border-radius:6px;background:var(--card);cursor:pointer}
 .grp{border-bottom:1px solid var(--line)}
-.grp>.h{display:flex;justify-content:space-between;gap:8px;padding:6px 10px;font-weight:700;cursor:pointer}
-.grp>.h span{font-weight:400;color:var(--mute);font-size:12px;white-space:nowrap}
-.f{padding:3px 10px 3px 22px;cursor:pointer;color:var(--mute);display:flex;justify-content:space-between;gap:8px}
+.grp>.h{display:flex;align-items:flex-start;gap:8px;padding:7px 10px;cursor:pointer}
+.grp>.h:hover{background:var(--card)}
+.h .no{flex:none;min-width:2.6em;line-height:20px;color:var(--mute);font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.h .tt{flex:1;min-width:0;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-height:1.4;font-weight:600}
+.h .ago{flex:none;margin-left:auto;line-height:20px;color:var(--mute);font-size:12px;white-space:nowrap}
+.f{padding:3px 10px 3px 44px;cursor:pointer;color:var(--mute);display:flex;justify-content:space-between;gap:8px}
 .f span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .f small{font-size:11px;white-space:nowrap}
 .f:hover{background:var(--card)}
@@ -67,7 +70,7 @@ iframe{flex:1;border:0;width:100%;background:#fff}
 </div>
 </div>
 <script type="module">
-import { detectArrival, entryKey, formatTime, groupEntries, hashFor, keyFromHash, latestEntry, routeFor, stepKey } from '/__viewer/model.js';
+import { detectArrival, entryKey, formatAgo, formatTime, groupEntries, hashFor, keyFromHash, latestEntry, routeFor, shortId, stepKey } from '/__viewer/model.js';
 
 const $ = (id) => document.getElementById(id);
 const STORAGE_KEY = 'illustrate.viewer';
@@ -131,11 +134,22 @@ function renderRail() {
     section.className = 'grp';
     const head = document.createElement('div');
     head.className = 'h';
-    const name = document.createElement('div');
-    name.textContent = group.id;
-    const meta = document.createElement('span');
-    meta.textContent = `${group.files.length}件 · ${formatTime(group.latest)}`;
-    head.append(name, meta);
+    const number = document.createElement('span');
+    number.className = 'no';
+    number.textContent = shortId(group.id);
+    head.append(number);
+    if (group.title) {
+      const title = document.createElement('span');
+      title.className = 'tt';
+      title.textContent = group.title;
+      title.title = group.title;
+      head.append(title);
+    }
+    const ago = document.createElement('span');
+    ago.className = 'ago';
+    ago.textContent = formatAgo(group.latest);
+    ago.title = formatTime(group.latest);
+    head.append(ago);
     head.addEventListener('click', () => {
       if (opened.has(group.id)) opened.delete(group.id);
       else opened.add(group.id);
@@ -152,7 +166,8 @@ function renderRail() {
       label.textContent = file.title ?? file.file;
       label.title = file.file;
       const time = document.createElement('small');
-      time.textContent = formatTime(file.mtime).slice(6);
+      time.textContent = formatAgo(file.mtime);
+      time.title = formatTime(file.mtime);
       row.append(label, time);
       row.addEventListener('click', () => select(file));
       section.append(row);

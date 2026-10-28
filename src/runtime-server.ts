@@ -5,6 +5,7 @@ import { createReadStream, readFileSync, statSync } from 'node:fs';
 import http from 'node:http';
 
 import { createIllustrationIndex } from './index-scan.ts';
+import { createIssueTitles, linearTitleSource } from './issue-titles.ts';
 import { resolveServedFile, servedFileFromRequestUrl } from './path-policy.ts';
 
 interface RuntimeConfig {
@@ -69,6 +70,9 @@ const VIEWER_ASSETS: Record<string, { body: Buffer; type: string }> = {
   },
 };
 const illustrations = createIllustrationIndex({ engineeringRoot: config.engineeringRoot });
+// issueのタイトルはLinearから裏で取る。取れる手段が無いときは、番号だけで動く
+const titleSource = linearTitleSource(process.env);
+const issueTitles = titleSource ? createIssueTitles({ source: titleSource }) : null;
 
 function notFound(response: http.ServerResponse): void {
   response.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
@@ -145,7 +149,14 @@ const server = http.createServer((request, response) => {
   if (pathname === '/__index.json') {
     let body: string;
     try {
-      body = JSON.stringify(illustrations.list());
+      const entries = illustrations.list();
+      issueTitles?.request([...new Set(entries.map((entry) => entry.id))]);
+      body = JSON.stringify(
+        entries.map((entry) => {
+          const issueTitle = issueTitles?.titleOf(entry.id);
+          return issueTitle ? { ...entry, issueTitle } : entry;
+        }),
+      );
     } catch {
       response.writeHead(500, { 'content-type': 'text/plain; charset=utf-8' });
       response.end('Index unavailable');

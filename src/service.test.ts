@@ -298,6 +298,7 @@ test('installはruntimeのfileだけをcopyし、copyした先で単独に起動
   assert.equal(installed.activated, true);
   assert.deepEqual(readdirSync(installed.runtimeDirectory).sort(), [
     'index-scan.ts',
+    'issue-titles.ts',
     'manifest.json',
     'path-policy.ts',
     'runtime-server.ts',
