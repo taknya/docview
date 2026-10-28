@@ -292,3 +292,35 @@ test('見ているファイルが書き換わるとバナーなしでその場�
   await page.locator('#banner').waitFor({ state: 'visible', timeout: POLL_WAIT_MS });
   assert.equal(await page.locator('#frame').getAttribute('src'), '/SOL-1/a.html');
 });
+
+for (const mode of [
+  { name: '幅だけ変えた後', to: 350 },
+  { name: '閉じた後', to: 60 },
+]) {
+  test(`境目をドラッグして${mode.name}も、本文のiframeの上でホイールを回すとスクロールする`, async (t) => {
+    const { engineeringRoot, write } = setup(t);
+    write(
+      'SOL-1',
+      'a.html',
+      '図解A',
+      Array.from({ length: 120 }, (_, i) => `<p>${i}</p>`).join(''),
+    );
+    const viewer = await startViewer(t, engineeringRoot);
+    const page = await viewer.open({ width: 1000, height: 600 });
+
+    const from = await gripPoint(page);
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(mode.to, from.y, { steps: 6 });
+    await page.mouse.up();
+
+    await page.mouse.move(600, 300);
+    await page.mouse.wheel(0, 400);
+    await page.waitForFunction(
+      () =>
+        ((document.getElementById('frame') as HTMLIFrameElement).contentWindow?.scrollY ?? 0) > 0,
+      undefined,
+      { timeout: 3000 },
+    );
+  });
+}
