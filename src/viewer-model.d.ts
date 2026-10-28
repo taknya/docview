@@ -1,0 +1,23 @@
+export interface Entry {
+  id: string;
+  file: string;
+  mtime: number;
+  title?: string;
+}
+export interface Group {
+  id: string;
+  latest: number;
+  files: Entry[];
+}
+export function entryKey(entry: Entry): string;
+export function routeFor(entry: Entry): string;
+export function hashFor(entry: Entry): string;
+export function keyFromHash(hash: string): string | null;
+export function latestEntry(entries: readonly Entry[]): Entry | null;
+export function detectArrival(entries: readonly Entry[], seenMtime: number): Entry | null;
+export function groupEntries(
+  entries: readonly Entry[],
+  options: { query?: string; sortBy: 'time' | 'id'; desc: boolean },
+): Group[];
+export function stepKey(keys: readonly string[], current: string | null, delta: number): string | null;
+export function formatTime(mtime: number): string;

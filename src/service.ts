@@ -32,6 +32,7 @@ import {
   writeJsonAtomic,
 } from '@sapilio/dev';
 import { resolveServedFile, routeForServedFile } from './path-policy.ts';
+import { hashFor } from './viewer-model.js';
 
 const ILLUSTRATE_ID = 'sapilio.illustrate';
 const ILLUSTRATE_HEALTH_SCHEMA = 3;
@@ -39,8 +40,14 @@ const ILLUSTRATE_CONFIG_SCHEMA = 3;
 const DEFAULT_ILLUSTRATE_PORT = 41783;
 
 const SOURCE_DIRECTORY = path.dirname(fileURLToPath(import.meta.url));
-/** runtime directoryへcopyするfile。互いだけをimportし、単独の`node runtime-server.ts`で動く */
-const RUNTIME_FILES = ['runtime-server.ts', 'path-policy.ts'];
+/** runtime directoryへcopyするfile。互いだけをimportし、単独の`node runtime-server.ts`で動く。viewer.htmlとviewer-model.jsはブラウザへ返す */
+const RUNTIME_FILES = [
+  'runtime-server.ts',
+  'path-policy.ts',
+  'index-scan.ts',
+  'viewer.html',
+  'viewer-model.js',
+];
 
 interface IllustratePaths {
   root: string;
@@ -190,6 +197,10 @@ interface ResolvedIllustrateFile {
   localUrl: string;
   route: string;
   serverUrl: string;
+  /** ビューア（`/`）でこのHTMLを選んだ状態のURL。人間にはこれを渡す */
+  viewerUrl: string;
+  /** ビューアでこのHTMLを選んだ状態を表すhash（`#SOL-N/file.html`） */
+  viewerHash: string;
 }
 
 /** `id`はLinearの識別子（issueの`SOL-N`、projectの`P-SOL-N`） */
@@ -210,6 +221,7 @@ export function resolveIllustrateFile({
     htmlOnly: true,
   });
   const route = routeForServedFile(id, resolved.relativeFile);
+  const viewerHash = hashFor({ id, file: resolved.relativeFile, mtime: 0 });
   return {
     id,
     file: resolved.relativeFile,
@@ -217,6 +229,8 @@ export function resolveIllustrateFile({
     localUrl: pathToFileURL(resolved.absolutePath).href,
     route,
     serverUrl: `http://${config.urlHost}:${config.port}${route}`,
+    viewerUrl: `http://${config.urlHost}:${config.port}/${viewerHash}`,
+    viewerHash,
   };
 }
 
@@ -244,8 +258,24 @@ function sourceTreeSha(sourceRoot: string, runner: Runner): string {
   return hash.digest('hex');
 }
 
-function verifyRuntimeBundle(runtimeDirectory: string): boolean {
-  for (const name of RUNTIME_FILES) {
+/** 登録済みruntimeのfile一覧。登録したときのmanifestに従う（今のsourceでfileが増えても、古いruntimeを壊れ扱いにしない） */
+function registeredRuntimeFiles(runtimeDirectory: string): string[] {
+  const manifest = readJsonFile<{ files?: unknown }>(
+    path.join(runtimeDirectory, 'manifest.json'),
+    'Illustrate runtime manifest',
+  );
+  const files = manifest?.files;
+  if (
+    Array.isArray(files) &&
+    files.every((name) => typeof name === 'string' && /^[\w.-]+$/.test(name))
+  ) {
+    return files as string[];
+  }
+  return RUNTIME_FILES;
+}
+
+function verifyRuntimeBundle(runtimeDirectory: string, files: string[]): boolean {
+  for (const name of files) {
     const candidate = path.join(runtimeDirectory, name);
     if (!existsSync(candidate) || !statSync(candidate).isFile()) {
       throw new Error(`Illustrate runtime bundle is incomplete: ${candidate}`);
@@ -290,13 +320,13 @@ export function installIllustrateRuntime({
         installedAt: new Date().toISOString(),
         files: RUNTIME_FILES,
       });
-      verifyRuntimeBundle(temporary);
+      verifyRuntimeBundle(temporary, RUNTIME_FILES);
       renameSync(temporary, destination);
     } finally {
       rmSync(temporary, { recursive: true, force: true });
     }
   } else {
-    verifyRuntimeBundle(destination);
+    verifyRuntimeBundle(destination, registeredRuntimeFiles(destination));
   }
   let activated = false;
   if (!existsSync(paths.activeRuntime)) {
@@ -356,7 +386,7 @@ function activeRuntime(
     throw new Error('Illustrate runtime is not installed');
   }
   const runtimeDirectory = path.join(paths.runtime, active.sourceTreeSha);
-  if (verify) verifyRuntimeBundle(runtimeDirectory);
+  if (verify) verifyRuntimeBundle(runtimeDirectory, registeredRuntimeFiles(runtimeDirectory));
   return { schemaVersion: 1, sourceTreeSha: active.sourceTreeSha, runtimeDirectory };
 }
 

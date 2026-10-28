@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Illustrate</title>
+<style>
+:root{--bg:#fafaf7;--fg:#1d1d1b;--mute:#6b6a64;--line:#d9d7cf;--card:#fff;--go:#2b7a4b;--wait:#b7791f;--accent:#2b5fa8;--gobg:#e3f1e8;--waitbg:#f7ecd5;--onaccent:#fff}
+@media (prefers-color-scheme:dark){:root{--bg:#161614;--fg:#ecebe5;--mute:#9a9890;--line:#3a3935;--card:#1f1f1c;--go:#5fc08a;--wait:#e0a94a;--accent:#7fa8e6;--gobg:#1d3326;--waitbg:#3a2f18;--onaccent:#10151d}}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--fg);font:14px/1.5 -apple-system,"Hiragino Sans",sans-serif}
+.viewer{display:grid;grid-template-columns:280px 1fr;height:100%}
+.viewer.collapsed{grid-template-columns:0 1fr}
+.viewer.collapsed .rail{display:none}
+.rail{border-right:1px solid var(--line);overflow:auto;background:var(--bg);min-width:0}
+.rail .head{position:sticky;top:0;background:var(--bg);padding:8px;border-bottom:1px solid var(--line);z-index:1}
+input,select,button{font:inherit;color:var(--fg)}
+.rail input{width:100%;padding:5px 8px;border:1px solid var(--line);border-radius:6px;background:var(--card)}
+.sortrow{display:flex;gap:6px;margin-top:6px}
+.sortrow select,.sortrow button{padding:3px 8px;border:1px solid var(--line);border-radius:6px;background:var(--card);cursor:pointer}
+.grp{border-bottom:1px solid var(--line)}
+.grp>.h{display:flex;justify-content:space-between;gap:8px;padding:6px 10px;font-weight:700;cursor:pointer}
+.grp>.h span{font-weight:400;color:var(--mute);font-size:12px;white-space:nowrap}
+.f{padding:3px 10px 3px 22px;cursor:pointer;color:var(--mute);display:flex;justify-content:space-between;gap:8px}
+.f span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.f small{font-size:11px;white-space:nowrap}
+.f:hover{background:var(--card)}
+.f.on{background:var(--accent);color:var(--onaccent)}.f.on small{color:var(--onaccent)}
+.empty{padding:16px 12px;color:var(--mute)}
+.main{display:flex;flex-direction:column;min-width:0;height:100%}
+.bar{display:flex;gap:8px;align-items:center;padding:6px 10px;border-bottom:1px solid var(--line);color:var(--mute);font-size:12px}
+.bar .path{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bar a{color:var(--accent);text-decoration:none;white-space:nowrap}
+.bar button{border:1px solid var(--line);background:var(--card);border-radius:6px;padding:2px 8px;cursor:pointer;white-space:nowrap}
+.bar .latest{border:2px solid var(--go);background:var(--gobg);font-weight:700}
+.toast{display:none;justify-content:space-between;gap:8px;padding:6px 10px;background:var(--waitbg);border-bottom:1px solid var(--wait)}
+.toast.show{display:flex}
+.toast button{border:0;background:none;color:var(--accent);font-weight:700;cursor:pointer;padding:0}
+iframe{flex:1;border:0;width:100%;background:#fff}
+@media(max-width:700px){.viewer,.viewer.collapsed{grid-template-columns:1fr;grid-template-rows:auto 1fr}.rail{max-height:40vh;border-right:0;border-bottom:1px solid var(--line)}}
+</style></head><body>
+<div class="viewer" id="viewer">
+<nav class="rail">
+<div class="head">
+<input id="query" type="search" placeholder="issue番号・ファイル名で絞る（/）" aria-label="絞り込み">
+<div class="sortrow"><select id="sort" aria-label="並び"><option value="time">更新時刻</option><option value="id">issue ID</option></select><button id="dir" type="button" title="昇順・降順"></button></div>
+</div>
+<div id="groups"></div>
+</nav>
+<div class="main">
+<div class="bar">
+<button id="toggle" type="button" title="左のパネルを開閉（[）">◧</button>
+<span class="path" id="path"></span>
+<button id="latest" class="latest" type="button" title="一番新しい更新へ" hidden>最新: <span id="latestName"></span></button>
+<a id="open" target="_blank" rel="noopener" hidden>単独で開く ↗</a>
+</div>
+<div class="toast" id="toast" role="status"><span>新しい図解: <b id="arrivalName"></b></span><button id="arrivalJump" type="button">見る</button></div>
+<iframe id="frame" title="選んだ図解"></iframe>
+</div>
+</div>
+<script type="module">
+import { detectArrival, entryKey, formatTime, groupEntries, hashFor, keyFromHash, latestEntry, routeFor, stepKey } from '/__viewer/model.js';
+
+const $ = (id) => document.getElementById(id);
+const STORAGE_KEY = 'illustrate.viewer';
+const POLL_MS = 5000;
+
+// 開閉と並びだけをブラウザに覚えさせる。保存できなくても動く
+function loadSettings() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}');
+    return {
+      sortBy: saved.sortBy === 'id' ? 'id' : 'time',
+      desc: saved.desc !== false,
+      collapsed: saved.collapsed === true,
+    };
+  } catch {
+    return { sortBy: 'time', desc: true, collapsed: false };
+  }
+}
+const settings = loadSettings();
+function saveSettings() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
+  } catch {
+    /* 保存できない環境では、覚えないだけ */
+  }
+}
+
+let entries = [];
+let current = null;
+let seenMtime = 0;
+let arrival = null;
+let shownKeys = [];
+const opened = new Set();
+
+function byKey(key) {
+  return entries.find((entry) => entryKey(entry) === key) ?? null;
+}
+
+function renderRail() {
+  const query = $('query').value;
+  const groups = groupEntries(entries, { query, sortBy: settings.sortBy, desc: settings.desc });
+  const host = $('groups');
+  host.replaceChildren();
+  shownKeys = [];
+  if (groups.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'empty';
+    empty.textContent = entries.length === 0 ? '図解がありません' : '一致する図解がありません';
+    host.append(empty);
+  }
+  for (const group of groups) {
+    const section = document.createElement('div');
+    section.className = 'grp';
+    const head = document.createElement('div');
+    head.className = 'h';
+    const name = document.createElement('div');
+    name.textContent = group.id;
+    const meta = document.createElement('span');
+    meta.textContent = `${group.files.length}件 · ${formatTime(group.latest)}`;
+    head.append(name, meta);
+    head.addEventListener('click', () => {
+      if (opened.has(group.id)) opened.delete(group.id);
+      else opened.add(group.id);
+      renderRail();
+    });
+    section.append(head);
+    const expanded = query.trim() !== '' || opened.has(group.id) || current?.id === group.id;
+    for (const file of group.files) {
+      shownKeys.push(entryKey(file));
+      if (!expanded) continue;
+      const row = document.createElement('div');
+      row.className = `f${current && entryKey(current) === entryKey(file) ? ' on' : ''}`;
+      const label = document.createElement('span');
+      label.textContent = file.title ?? file.file;
+      label.title = file.file;
+      const time = document.createElement('small');
+      time.textContent = formatTime(file.mtime).slice(6);
+      row.append(label, time);
+      row.addEventListener('click', () => select(file));
+      section.append(row);
+    }
+    host.append(section);
+  }
+  const latest = latestEntry(entries);
+  $('latest').hidden = latest === null;
+  if (latest) $('latestName').textContent = `${latest.id} · ${latest.title ?? latest.file}`;
+}
+
+function renderToast() {
+  $('toast').classList.toggle('show', arrival !== null);
+  if (arrival) $('arrivalName').textContent = entryKey(arrival);
+}
+
+function select(entry, { reload = false } = {}) {
+  current = entry;
+  opened.add(entry.id);
+  const url = routeFor(entry);
+  const frame = $('frame');
+  if (reload && frame.contentWindow && frame.getAttribute('src') === url) {
+    frame.contentWindow.location.replace(url);
+  } else {
+    frame.src = url;
+  }
+  $('path').textContent = entryKey(entry);
+  $('open').href = url;
+  $('open').hidden = false;
+  document.title = `${entry.title ?? entry.file} · Illustrate`;
+  seenMtime = Math.max(seenMtime, entry.mtime);
+  if (arrival && entryKey(arrival) === entryKey(entry)) arrival = null;
+  history.replaceState(null, '', hashFor(entry));
+  renderToast();
+  renderRail();
+}
+
+async function refresh() {
+  try {
+    const response = await fetch('/__index.json', { cache: 'no-store' });
+    if (!response.ok) return false;
+    entries = await response.json();
+  } catch {
+    return false;
+  }
+  return true;
+}
+
+async function poll() {
+  if (!(await refresh())) return;
+  const found = detectArrival(entries, seenMtime);
+  arrival = found && !(current && entryKey(found) === entryKey(current) && found.mtime <= current.mtime) ? found : null;
+  // 見ている図が書き直されたときも、知らせる
+  if (current) {
+    const fresh = byKey(entryKey(current));
+    if (fresh && fresh.mtime > current.mtime) {
+      current = fresh;
+      arrival = fresh;
+    }
+  }
+  renderToast();
+  renderRail();
+}
+
+function applySettings() {
+  $('viewer').classList.toggle('collapsed', settings.collapsed);
+  $('sort').value = settings.sortBy;
+  $('dir').textContent = settings.desc ? '↓' : '↑';
+  $('dir').title = settings.desc ? '降順（押すと昇順）' : '昇順（押すと降順）';
+}
+
+$('sort').addEventListener('change', () => {
+  settings.sortBy = $('sort').value === 'id' ? 'id' : 'time';
+  settings.desc = true;
+  saveSettings();
+  applySettings();
+  renderRail();
+});
+$('dir').addEventListener('click', () => {
+  settings.desc = !settings.desc;
+  saveSettings();
+  applySettings();
+  renderRail();
+});
+$('toggle').addEventListener('click', () => {
+  settings.collapsed = !settings.collapsed;
+  saveSettings();
+  applySettings();
+});
+$('query').addEventListener('input', renderRail);
+$('latest').addEventListener('click', () => {
+  const latest = latestEntry(entries);
+  if (latest) select(latest, { reload: true });
+});
+$('arrivalJump').addEventListener('click', () => {
+  if (arrival) select(arrival, { reload: true });
+});
+window.addEventListener('hashchange', () => {
+  const entry = byKey(keyFromHash(location.hash) ?? '');
+  if (entry && (!current || entryKey(entry) !== entryKey(current))) select(entry);
+});
+document.addEventListener('keydown', (event) => {
+  if (event.metaKey || event.ctrlKey || event.altKey) return;
+  if (event.target === $('query')) {
+    if (event.key === 'Escape') $('query').blur();
+    return;
+  }
+  if (event.key === '[') {
+    $('toggle').click();
+  } else if (event.key === '/') {
+    event.preventDefault();
+    settings.collapsed = false;
+    saveSettings();
+    applySettings();
+    $('query').focus();
+  } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    const next = byKey(stepKey(shownKeys, current ? entryKey(current) : null, event.key === 'ArrowDown' ? 1 : -1) ?? '');
+    if (next) {
+      event.preventDefault();
+      select(next);
+    }
+  }
+});
+
+applySettings();
+await refresh();
+seenMtime = latestEntry(entries)?.mtime ?? 0;
+const wanted = byKey(keyFromHash(location.hash) ?? '') ?? latestEntry(entries);
+if (wanted) select(wanted);
+else renderRail();
+setInterval(poll, POLL_MS);
+</script>
+</body></html>

@@ -23,6 +23,7 @@ import {
   configureIllustrate,
   illustratePaths,
   installIllustrateRuntime,
+  illustrateStatus,
   loadIllustrateConfig,
   resolveIllustrateFile,
 } from './service.ts';
@@ -151,12 +152,17 @@ test('issueとprojectのHTMLを、local file URLと識別子のfile routeへ解�
   assert.equal(result.localUrl, pathToFileURL(html).href);
   assert.equal(result.route, '/SOL-1/mocks/%E6%AF%94%E8%BC%83%20v1.html');
   assert.equal(result.serverUrl, `http://localhost:41783${result.route}`);
+  assert.equal(
+    result.viewerUrl,
+    'http://localhost:41783/#SOL-1/mocks/%E6%AF%94%E8%BC%83%20v1.html',
+  );
 
   const project = resolveIllustrateFile({ localState, id: PROJECT, file: 'ideal.html' });
   assert.equal(project.absolutePath, projectHtml);
   assert.equal(project.localUrl, pathToFileURL(projectHtml).href);
   assert.equal(project.route, '/P-SOL-2/ideal.html');
   assert.equal(project.serverUrl, 'http://localhost:41783/P-SOL-2/ideal.html');
+  assert.equal(project.viewerUrl, 'http://localhost:41783/#P-SOL-2/ideal.html');
 });
 
 test('entry fileはHTMLだけを受け入れる', (t) => {
@@ -291,9 +297,12 @@ test('installはruntimeのfileだけをcopyし、copyした先で単独に起動
   });
   assert.equal(installed.activated, true);
   assert.deepEqual(readdirSync(installed.runtimeDirectory).sort(), [
+    'index-scan.ts',
     'manifest.json',
     'path-policy.ts',
     'runtime-server.ts',
+    'viewer-model.js',
+    'viewer.html',
   ]);
 
   const port = await startRuntime(
@@ -304,4 +313,89 @@ test('installはruntimeのfileだけをcopyし、copyした先で単独に起動
   const response = await fetch(`http://127.0.0.1:${port}/SOL-1/mock.html`);
   assert.equal(response.status, 200);
   assert.equal(await response.text(), body);
+  // copyした先でも、ビューアとその一覧が単独で動く
+  const viewer = await fetch(`http://127.0.0.1:${port}/`);
+  assert.equal(viewer.status, 200);
+  assert.equal((await fetch(`http://127.0.0.1:${port}/__index.json`)).status, 200);
+  assert.equal((await fetch(`http://127.0.0.1:${port}/__viewer/model.js`)).status, 200);
+});
+
+test('runtime serverの入口はビューアで、一覧は`/__index.json`、画面の部品は`/__viewer/model.js`で返す', async (t) => {
+  const { engineeringRoot, write, writeProject, writeUnder } = setup(t);
+  write('mock.html', '<!doctype html><title>モック</title>');
+  write('proto/inner.html', '<p>inner</p>');
+  write('data.json', '{}');
+  write('.hidden.html', '<p>x</p>');
+  writeProject('ideal.html', '<p>project</p>');
+  writeUnder(path.join(engineeringRoot, 'Projects', 'SOL-1'), 'misplaced.html', '<p>x</p>');
+  const port = await startRuntime(
+    t,
+    path.join(import.meta.dirname, 'runtime-server.ts'),
+    engineeringRoot,
+  );
+  const origin = `http://127.0.0.1:${port}`;
+
+  const viewer = await fetch(`${origin}/`);
+  assert.equal(viewer.status, 200);
+  assert.match(viewer.headers.get('content-type') ?? '', /^text\/html/);
+  assert.equal(viewer.headers.get('cache-control'), 'no-store');
+  assert.match(await viewer.text(), /\/__viewer\/model\.js/);
+
+  const index = await fetch(`${origin}/__index.json`);
+  assert.equal(index.status, 200);
+  assert.match(index.headers.get('content-type') ?? '', /^application\/json/);
+  assert.equal(index.headers.get('cache-control'), 'no-store');
+  type Entries = { id: string; file: string; title?: string }[];
+  const entries = (await index.json()) as Entries;
+  assert.deepEqual(entries.map(({ id, file }) => `${id}/${file}`).sort(), [
+    'P-SOL-2/ideal.html',
+    'SOL-1/mock.html',
+    'SOL-1/proto/inner.html',
+  ]);
+  // 題名は裏で読むので、読めた後の一覧に入る
+  let titled: Entries = entries;
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    titled = (await (await fetch(`${origin}/__index.json`)).json()) as Entries;
+    if (titled.find(({ file }) => file === 'mock.html')?.title) break;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  assert.equal(titled.find(({ file }) => file === 'mock.html')?.title, 'モック');
+
+  const model = await fetch(`${origin}/__viewer/model.js`);
+  assert.equal(model.status, 200);
+  assert.match(model.headers.get('content-type') ?? '', /^text\/javascript/);
+  assert.match(await model.text(), /export function groupEntries/);
+
+  // 入口の追加で、直URLの配信と404は変わらない
+  assert.equal((await fetch(`${origin}/SOL-1/mock.html`)).status, 200);
+  assert.equal((await fetch(`${origin}/__viewer/other.js`)).status, 404);
+  assert.equal((await fetch(`${origin}/__index.json`, { method: 'POST' })).status, 405);
+});
+
+test('登録済みのruntimeは、登録したときのmanifestのfileがそろっていれば、今のsourceのfile一覧が増えていても使える', async (t) => {
+  const { localState, engineeringRoot } = setup(t);
+  configureIllustrate({ localState, engineeringRoot });
+  const sha = 'd'.repeat(40);
+  const paths = illustratePaths(localState);
+  // ビューアを足す前に登録されたruntime：manifestのfileは2つだけ
+  const runtimeDirectory = path.join(paths.runtime, sha);
+  mkdirSync(runtimeDirectory, { recursive: true });
+  writeFileSync(path.join(runtimeDirectory, 'runtime-server.ts'), '');
+  writeFileSync(path.join(runtimeDirectory, 'path-policy.ts'), '');
+  writeFileSync(
+    path.join(runtimeDirectory, 'manifest.json'),
+    JSON.stringify({
+      schemaVersion: 1,
+      serviceId: 'sapilio.illustrate',
+      sourceTreeSha: sha,
+      files: ['runtime-server.ts', 'path-policy.ts'],
+    }),
+  );
+  writeFileSync(paths.activeRuntime, JSON.stringify({ schemaVersion: 1, sourceTreeSha: sha }));
+
+  const status = await illustrateStatus(localState);
+  assert.equal(status.configuredSourceTreeSha, sha);
+
+  rmSync(path.join(runtimeDirectory, 'path-policy.ts'));
+  await assert.rejects(() => illustrateStatus(localState), /runtime bundle is incomplete/);
 });

@@ -101,6 +101,11 @@ export async function unpublishIllustrate(
   return stopNgrokRecord({ recordFile: paths.tunnelRecord, lockFile: paths.tunnelLock }, ngrok);
 }
 
+/** tunnel越しのビューアのURL（`hash`でHTMLを選んだ状態）。条件は`illustrateExternalUrl`と同じ */
+export function illustrateExternalViewerUrl(localState: LocalState, hash: string): string {
+  return `${illustrateExternalUrl(localState, '/')}${hash}`;
+}
+
 /** tunnel越しのURL。Illustrateのtunnelが設定どおりに動いているときだけ組み立てる */
 export function illustrateExternalUrl(localState: LocalState, route: string): string {
   const { domain, upstream } = tunnelSettings(localState, loadIllustrateConfig(localState));

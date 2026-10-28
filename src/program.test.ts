@@ -100,7 +100,9 @@ test('resolveはlocal fileとserverのURLを返し、--externalはtunnelが設�
   assert.equal(resolved.code, 0, resolved.stderr);
   assert.equal(resolved.output.command, 'illustrate resolve');
   assert.equal(resolved.output.serverUrl, 'http://localhost:41783/SOL-7/mock.html');
+  assert.equal(resolved.output.viewerUrl, 'http://localhost:41783/#SOL-7/mock.html');
   assert.equal(resolved.output.externalUrl, undefined);
+  assert.equal(resolved.output.externalViewerUrl, undefined);
 
   writeIllustrateConfig(localState, base);
   const external = ['resolve', '--id', 'SOL-7', '--file', 'mock.html', '--external'];
@@ -125,6 +127,7 @@ test('resolveはlocal fileとserverのURLを返し、--externalはtunnelが設�
   const running = await run(...external);
   assert.equal(running.code, 0, running.stderr);
   assert.equal(running.output.externalUrl, `https://${TUNNEL_DOMAIN}/SOL-7/mock.html`);
+  assert.equal(running.output.externalViewerUrl, `https://${TUNNEL_DOMAIN}/#SOL-7/mock.html`);
 });
 
 test('installは--shaのsource treeをruntimeとして登録する', async (t) => {

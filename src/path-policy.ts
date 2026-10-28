@@ -9,19 +9,19 @@ import path from 'node:path';
  * URLの先頭はLinearの識別子そのもので、issue（`SOL-N`）とproject（`P-SOL-N`）は形で見分ける。
  * 識別子は自分の種類のdirectoryだけを指し、`Projects/SOL-N`のような取り違えは配信しない。
  */
-const NAMESPACES = Object.freeze([
+export const SERVED_NAMESPACES = Object.freeze([
   Object.freeze({ pattern: /^SOL-[1-9][0-9]*$/, directory: 'Issues' }),
   Object.freeze({ pattern: /^P-SOL-[1-9][0-9]*$/, directory: 'Projects' }),
 ]);
 
 function namespaceDirectory(id: string): string {
-  const namespace = NAMESPACES.find(({ pattern }) => pattern.test(id ?? ''));
+  const namespace = SERVED_NAMESPACES.find(({ pattern }) => pattern.test(id ?? ''));
   if (!namespace) throw new Error(`invalid Illustrate id: ${id}`);
   return namespace.directory;
 }
 
 function isServedId(id: string | undefined): id is string {
-  return NAMESPACES.some(({ pattern }) => pattern.test(id ?? ''));
+  return SERVED_NAMESPACES.some(({ pattern }) => pattern.test(id ?? ''));
 }
 
 const SENSITIVE_NAME_PATTERN =
@@ -55,6 +55,22 @@ const SERVED_EXTENSIONS = new Set([
   '.pdf',
 ]);
 
+/** 隠しfile・秘匿名ではない、配信してよいpathの1区切りか */
+export function isServableName(segment: string): boolean {
+  return (
+    segment !== '' &&
+    segment !== '.' &&
+    segment !== '..' &&
+    !segment.startsWith('.') &&
+    !SENSITIVE_NAME_PATTERN.test(segment)
+  );
+}
+
+/** HTMLをentryにできる拡張子か */
+export function isHtmlExtension(extension: string): boolean {
+  return extension === '.html' || extension === '.htm';
+}
+
 function pathSegments(relativeFile: string): string[] {
   if (
     typeof relativeFile !== 'string' ||
@@ -69,16 +85,7 @@ function pathSegments(relativeFile: string): string[] {
     throw new Error('Illustrate file path must not traverse directories');
   }
   const segments = normalized.split('/');
-  if (
-    segments.some(
-      (segment) =>
-        !segment ||
-        segment === '.' ||
-        segment === '..' ||
-        segment.startsWith('.') ||
-        SENSITIVE_NAME_PATTERN.test(segment),
-    )
-  ) {
+  if (!segments.every(isServableName)) {
     throw new Error('Illustrate file path contains a hidden or sensitive name');
   }
   return segments;
@@ -116,7 +123,7 @@ export function resolveServedFile({
   const directory = namespaceDirectory(id);
   const segments = pathSegments(relativeFile);
   const extension = path.extname(segments.at(-1) ?? '').toLowerCase();
-  if (htmlOnly && extension !== '.html' && extension !== '.htm') {
+  if (htmlOnly && !isHtmlExtension(extension)) {
     throw new Error('Illustrate entry file must be HTML');
   }
   if (!SERVED_EXTENSIONS.has(extension)) {

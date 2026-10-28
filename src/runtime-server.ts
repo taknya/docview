@@ -1,9 +1,10 @@
 // Illustrateの常駐server。installでruntime directoryへcopyされ、`node runtime-server.ts`として
-// 単独で動く。copyされるのはこのfileとpath-policy.tsだけなので、ほかのmoduleをimportしない。
+// 単独で動く。copyされるのは`RUNTIME_FILES`（service.ts）のfileだけなので、ほかのmoduleをimportしない。
 
-import { createReadStream, statSync } from 'node:fs';
+import { createReadStream, readFileSync, statSync } from 'node:fs';
 import http from 'node:http';
 
+import { createIllustrationIndex } from './index-scan.ts';
 import { resolveServedFile, servedFileFromRequestUrl } from './path-policy.ts';
 
 interface RuntimeConfig {
@@ -55,6 +56,19 @@ const MIME_TYPES: Record<string, string> = {
   '.webm': 'video/webm',
   '.pdf': 'application/pdf',
 };
+
+/** ビューアと、その部品。runtime directoryにcopyされた同じ場所から、起動時に読む */
+const VIEWER_ASSETS: Record<string, { body: Buffer; type: string }> = {
+  '/': {
+    body: readFileSync(new URL('./viewer.html', import.meta.url)),
+    type: 'text/html; charset=utf-8',
+  },
+  '/__viewer/model.js': {
+    body: readFileSync(new URL('./viewer-model.js', import.meta.url)),
+    type: 'text/javascript; charset=utf-8',
+  },
+};
+const illustrations = createIllustrationIndex({ engineeringRoot: config.engineeringRoot });
 
 function notFound(response: http.ServerResponse): void {
   response.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
@@ -113,6 +127,35 @@ const server = http.createServer((request, response) => {
         engineeringRoot: config.engineeringRoot,
       }),
     );
+    return;
+  }
+
+  const pathname = new URL(request.url ?? '/', 'http://localhost').pathname;
+  const viewerAsset = VIEWER_ASSETS[pathname];
+  if (viewerAsset) {
+    response.writeHead(200, {
+      'content-type': viewerAsset.type,
+      'content-length': viewerAsset.body.length,
+      'cache-control': 'no-store',
+      'x-content-type-options': 'nosniff',
+    });
+    response.end(request.method === 'HEAD' ? undefined : viewerAsset.body);
+    return;
+  }
+  if (pathname === '/__index.json') {
+    let body: string;
+    try {
+      body = JSON.stringify(illustrations.list());
+    } catch {
+      response.writeHead(500, { 'content-type': 'text/plain; charset=utf-8' });
+      response.end('Index unavailable');
+      return;
+    }
+    response.writeHead(200, {
+      'content-type': 'application/json; charset=utf-8',
+      'cache-control': 'no-store',
+    });
+    response.end(request.method === 'HEAD' ? undefined : body);
     return;
   }
 

@@ -27,7 +27,12 @@ import {
   stopIllustrateMaintenance,
   upgradeIllustrateRuntime,
 } from './service.ts';
-import { illustrateExternalUrl, publishIllustrate, unpublishIllustrate } from './tunnel.ts';
+import {
+  illustrateExternalUrl,
+  illustrateExternalViewerUrl,
+  publishIllustrate,
+  unpublishIllustrate,
+} from './tunnel.ts';
 
 /** commandが使う環境。testは、ここを差し替えて外部commandとngrokを偽物にする */
 interface IllustrateContext {
@@ -114,7 +119,7 @@ export function buildProgram(context: IllustrateContext): Command {
 
   program
     .command('resolve')
-    .description('issue・projectのHTMLの、local file URLとserverのURL')
+    .description('issue・projectのHTMLの、local file URLと、serverのURL（直URLとビューア）')
     .option('--id <id>', 'SOL-N・P-SOL-N')
     .option('--file <file>', '識別子のdirectoryからの相対path（.html）')
     .option('--external', 'tunnel越しのURLも返す', false)
@@ -128,7 +133,10 @@ export function buildProgram(context: IllustrateContext): Command {
       output('resolve', {
         ...resolved,
         ...(options.external === true
-          ? { externalUrl: illustrateExternalUrl(state, resolved.route) }
+          ? {
+              externalUrl: illustrateExternalUrl(state, resolved.route),
+              externalViewerUrl: illustrateExternalViewerUrl(state, resolved.viewerHash),
+            }
           : {}),
       });
     });
