@@ -8,7 +8,7 @@
 html,body{height:100%;margin:0}
 body{background:var(--bg);color:var(--fg);font:14px/1.5 -apple-system,"Hiragino Sans",sans-serif}
 .viewer{display:grid;grid-template-columns:280px 1fr;height:100%}
-.viewer.collapsed{grid-template-columns:0 1fr}
+.viewer.collapsed{grid-template-columns:1fr}
 .viewer.collapsed .rail{display:none}
 .rail{border-right:1px solid var(--line);overflow:auto;background:var(--bg);min-width:0}
 .rail .head{position:sticky;top:0;background:var(--bg);padding:8px;border-bottom:1px solid var(--line);z-index:1}
@@ -25,17 +25,21 @@ input,select,button{font:inherit;color:var(--fg)}
 .f:hover{background:var(--card)}
 .f.on{background:var(--accent);color:var(--onaccent)}.f.on small{color:var(--onaccent)}
 .empty{padding:16px 12px;color:var(--mute)}
-.main{display:flex;flex-direction:column;min-width:0;height:100%}
+.main{position:relative;display:flex;flex-direction:column;min-width:0;height:100%}
 .bar{display:flex;gap:8px;align-items:center;padding:6px 10px;border-bottom:1px solid var(--line);color:var(--mute);font-size:12px}
 .bar .path{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.bar a{color:var(--accent);text-decoration:none;white-space:nowrap}
 .bar button{border:1px solid var(--line);background:var(--card);border-radius:6px;padding:2px 8px;cursor:pointer;white-space:nowrap}
-.bar .latest{border:2px solid var(--go);background:var(--gobg);font-weight:700}
-.toast{display:none;justify-content:space-between;gap:8px;padding:6px 10px;background:var(--waitbg);border-bottom:1px solid var(--wait)}
-.toast.show{display:flex}
-.toast button{border:0;background:none;color:var(--accent);font-weight:700;cursor:pointer;padding:0}
+.bar .iconbtn{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border:1px solid var(--line);background:var(--card);border-radius:6px;color:var(--mute);text-decoration:none}
+.bar .iconbtn:hover{color:var(--fg)}
+.bar .iconbtn[hidden]{display:none}
+.banner{position:absolute;top:50px;left:50%;transform:translate(-50%,-12px);opacity:0;visibility:hidden;pointer-events:none;transition:opacity .18s,transform .18s,visibility .18s;z-index:5;display:flex;align-items:center;gap:12px;max-width:calc(100% - 24px);width:max-content;padding:8px 8px 8px 14px;background:var(--card);border:1px solid var(--line);border-left:4px solid var(--go);border-radius:10px;box-shadow:0 6px 24px rgba(0,0,0,.35)}
+.banner.show{opacity:1;visibility:visible;transform:translate(-50%,0);pointer-events:auto}
+.banner .t{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.banner .t small{display:block;color:var(--mute);font-size:11px}
+.banner .go{border:0;background:var(--accent);color:var(--onaccent);border-radius:6px;padding:4px 12px;font-weight:700;cursor:pointer;white-space:nowrap}
+.banner .x{border:0;background:none;color:var(--mute);cursor:pointer;font-size:16px;line-height:1;padding:4px 6px}
 iframe{flex:1;border:0;width:100%;background:#fff}
-@media(max-width:700px){.viewer,.viewer.collapsed{grid-template-columns:1fr;grid-template-rows:auto 1fr}.rail{max-height:40vh;border-right:0;border-bottom:1px solid var(--line)}}
+@media(max-width:700px){.viewer{grid-template-columns:1fr;grid-template-rows:auto 1fr}.viewer.collapsed{grid-template-rows:1fr}.rail{max-height:40vh;border-right:0;border-bottom:1px solid var(--line)}}
 </style></head><body>
 <div class="viewer" id="viewer">
 <nav class="rail">
@@ -49,10 +53,9 @@ iframe{flex:1;border:0;width:100%;background:#fff}
 <div class="bar">
 <button id="toggle" type="button" title="左のパネルを開閉（[）">◧</button>
 <span class="path" id="path"></span>
-<button id="latest" class="latest" type="button" title="一番新しい更新へ" hidden>最新: <span id="latestName"></span></button>
-<a id="open" target="_blank" rel="noopener" hidden>単独で開く ↗</a>
+<a id="open" class="iconbtn" target="_blank" rel="noopener" title="単独で開く" aria-label="単独で開く" hidden><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 2.5h4v4M13.5 2.5 7.5 8.5M12 9.5v3a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1H6.5"/></svg></a>
 </div>
-<div class="toast" id="toast" role="status"><span>新しい図解: <b id="arrivalName"></b></span><button id="arrivalJump" type="button">見る</button></div>
+<div class="banner" id="banner" role="status" aria-live="polite"><div class="t"><small>新しい図解</small><span id="arrivalName"></span></div><button class="go" id="arrivalJump" type="button">見る</button><button class="x" id="arrivalClose" type="button" aria-label="閉じる">×</button></div>
 <iframe id="frame" title="選んだ図解"></iframe>
 </div>
 </div>
@@ -141,14 +144,20 @@ function renderRail() {
     }
     host.append(section);
   }
-  const latest = latestEntry(entries);
-  $('latest').hidden = latest === null;
-  if (latest) $('latestName').textContent = `${latest.id} · ${latest.title ?? latest.file}`;
 }
 
-function renderToast() {
-  $('toast').classList.toggle('show', arrival !== null);
-  if (arrival) $('arrivalName').textContent = entryKey(arrival);
+function renderBanner() {
+  $('banner').classList.toggle('show', arrival !== null);
+  if (arrival) $('arrivalName').textContent = `${arrival.id} · ${arrival.title ?? arrival.file}`;
+}
+
+// ×で閉じたら、その図解は知らせ済みにして、次の検知で戻さない
+function dismissArrival() {
+  if (!arrival) return;
+  seenMtime = Math.max(seenMtime, arrival.mtime);
+  if (current && entryKey(arrival) === entryKey(current)) current = arrival;
+  arrival = null;
+  renderBanner();
 }
 
 function select(entry, { reload = false } = {}) {
@@ -168,7 +177,7 @@ function select(entry, { reload = false } = {}) {
   seenMtime = Math.max(seenMtime, entry.mtime);
   if (arrival && entryKey(arrival) === entryKey(entry)) arrival = null;
   history.replaceState(null, '', hashFor(entry));
-  renderToast();
+  renderBanner();
   renderRail();
 }
 
@@ -195,7 +204,7 @@ async function poll() {
       arrival = fresh;
     }
   }
-  renderToast();
+  renderBanner();
   renderRail();
 }
 
@@ -225,13 +234,10 @@ $('toggle').addEventListener('click', () => {
   applySettings();
 });
 $('query').addEventListener('input', renderRail);
-$('latest').addEventListener('click', () => {
-  const latest = latestEntry(entries);
-  if (latest) select(latest, { reload: true });
-});
 $('arrivalJump').addEventListener('click', () => {
   if (arrival) select(arrival, { reload: true });
 });
+$('arrivalClose').addEventListener('click', dismissArrival);
 window.addEventListener('hashchange', () => {
   const entry = byKey(keyFromHash(location.hash) ?? '');
   if (entry && (!current || entryKey(entry) !== entryKey(current))) select(entry);
