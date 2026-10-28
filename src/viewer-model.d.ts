@@ -25,3 +25,4 @@ export function stepKey(keys: readonly string[], current: string | null, delta: 
 export function formatTime(mtime: number): string;
 export function shortId(id: string): string;
 export function formatAgo(mtime: number, now?: number): string;
+export function isUpdated(entry: Entry, seen: Record<string, number>, baseline: number): boolean;

@@ -6,6 +6,7 @@ import {
   formatAgo,
   entryKey,
   groupEntries,
+  isUpdated,
   hashFor,
   keyFromHash,
   latestEntry,
@@ -150,4 +151,14 @@ test('groupEntriesは、issueのタイトルを、中のファイルが持って
       ['SOL-9', '九番'],
     ],
   );
+});
+
+test('isUpdatedは、前に開いた後に書き換わった・開いたことが無く基準より新しいものだけを更新とする', () => {
+  const entry = { id: 'SOL-1', file: 'a.html', mtime: 100 };
+  // 開いたことが無い：基準（初めて使った時点の最新）より新しければ更新
+  assert.equal(isUpdated(entry, {}, 100), false);
+  assert.equal(isUpdated(entry, {}, 99), true);
+  // 開いたことがある：そのときの更新時刻より新しければ更新（基準は見ない）
+  assert.equal(isUpdated(entry, { 'SOL-1/a.html': 100 }, 0), false);
+  assert.equal(isUpdated(entry, { 'SOL-1/a.html': 90 }, 1000), true);
 });

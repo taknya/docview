@@ -30,7 +30,9 @@ input,select,button{font:inherit;color:var(--fg)}
 .h .ago{flex:none;margin-left:auto;line-height:20px;color:var(--mute);font-size:12px;white-space:nowrap}
 .f{padding:3px 10px 3px 44px;cursor:pointer;color:var(--mute);display:flex;justify-content:space-between;gap:8px}
 .f span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.f small{font-size:11px;white-space:nowrap}
+.f small{display:inline-flex;align-items:center;gap:6px;font-size:11px;white-space:nowrap}
+.dot{display:inline-block;width:8px;height:8px;flex:none;border-radius:50%;background:var(--accent)}
+.h .dot{margin-top:6px}
 .f:hover{background:var(--card)}
 .f.on{background:var(--accent);color:var(--onaccent)}.f.on small{color:var(--onaccent)}
 .empty{padding:16px 12px;color:var(--mute)}
@@ -70,13 +72,13 @@ iframe{flex:1;border:0;width:100%;background:#fff}
 </div>
 </div>
 <script type="module">
-import { detectArrival, entryKey, formatAgo, formatTime, groupEntries, hashFor, keyFromHash, latestEntry, routeFor, shortId, stepKey } from '/__viewer/model.js';
+import { detectArrival, entryKey, formatAgo, formatTime, groupEntries, hashFor, isUpdated, keyFromHash, latestEntry, routeFor, shortId, stepKey } from '/__viewer/model.js';
 
 const $ = (id) => document.getElementById(id);
 const STORAGE_KEY = 'illustrate.viewer';
 const POLL_MS = 5000;
 
-// 開閉・並び・サイドバーの幅だけをブラウザに覚えさせる。保存できなくても動く
+// 開閉・並び・サイドバーの幅・開いたファイルの記録だけをブラウザに覚えさせる。保存できなくても動く
 const RAIL_DEFAULT = 280;
 const RAIL_MIN = 200;
 const RAIL_MAX = 480;
@@ -92,9 +94,12 @@ function loadSettings() {
       desc: saved.desc !== false,
       collapsed: saved.collapsed === true,
       railWidth: Number.isFinite(saved.railWidth) ? clampRail(saved.railWidth) : RAIL_DEFAULT,
+      // 開いたファイルごとの、そのとき見た更新時刻と、初めて使った時点の最新の更新時刻
+      seen: saved.seen && typeof saved.seen === 'object' ? saved.seen : {},
+      baseline: Number.isFinite(saved.baseline) ? saved.baseline : null,
     };
   } catch {
-    return { sortBy: 'time', desc: true, collapsed: false, railWidth: RAIL_DEFAULT };
+    return { sortBy: 'time', desc: true, collapsed: false, railWidth: RAIL_DEFAULT, seen: {}, baseline: null };
   }
 }
 const settings = loadSettings();
@@ -112,6 +117,21 @@ let seenMtime = 0;
 let arrival = null;
 let shownKeys = [];
 const opened = new Set();
+
+// 開いたファイルの、そのとき見た更新時刻を覚える（ドットを消す）
+function markSeen(entry) {
+  settings.seen[entryKey(entry)] = entry.mtime;
+  saveSettings();
+}
+
+function updatedDot() {
+  const dot = document.createElement('i');
+  dot.className = 'dot';
+  dot.setAttribute('role', 'img');
+  dot.setAttribute('aria-label', '更新');
+  dot.title = '更新';
+  return dot;
+}
 
 function byKey(key) {
   return entries.find((entry) => entryKey(entry) === key) ?? null;
@@ -145,6 +165,9 @@ function renderRail() {
       title.title = group.title;
       head.append(title);
     }
+    if (group.files.some((file) => isUpdated(file, settings.seen, settings.baseline ?? 0))) {
+      head.append(updatedDot());
+    }
     const ago = document.createElement('span');
     ago.className = 'ago';
     ago.textContent = formatAgo(group.latest);
@@ -168,6 +191,7 @@ function renderRail() {
       const time = document.createElement('small');
       time.textContent = formatAgo(file.mtime);
       time.title = formatTime(file.mtime);
+      if (isUpdated(file, settings.seen, settings.baseline ?? 0)) time.prepend(updatedDot());
       row.append(label, time);
       row.addEventListener('click', () => select(file));
       section.append(row);
@@ -205,6 +229,7 @@ function select(entry, { reload = false } = {}) {
   $('open').hidden = false;
   document.title = `${entry.title ?? entry.file} · Illustrate`;
   seenMtime = Math.max(seenMtime, entry.mtime);
+  markSeen(entry);
   if (arrival && entryKey(arrival) === entryKey(entry)) arrival = null;
   history.replaceState(null, '', hashFor(entry));
   renderBanner();
@@ -257,6 +282,7 @@ async function poll() {
     if (fresh && fresh.mtime > current.mtime) {
       current = fresh;
       seenMtime = Math.max(seenMtime, fresh.mtime);
+      markSeen(fresh);
       reloadInPlace(routeFor(fresh));
     }
   }
@@ -376,6 +402,11 @@ document.addEventListener('keydown', (event) => {
 applySettings();
 await refresh();
 seenMtime = latestEntry(entries)?.mtime ?? 0;
+// 初めて使うときは、その時点で一覧にあるものをすべて「見た」ことにする（大量にドットが付かないように）
+if (settings.baseline === null) {
+  settings.baseline = seenMtime;
+  saveSettings();
+}
 const wanted = byKey(keyFromHash(location.hash) ?? '') ?? latestEntry(entries);
 if (wanted) select(wanted);
 else renderRail();

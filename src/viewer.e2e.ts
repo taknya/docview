@@ -400,3 +400,80 @@ test('issueのタイトルが取れないときは、番号だけを出す', asy
   assert.equal((await head.locator('.no').innerText()).trim(), '1553');
   assert.equal(await head.locator('.tt').count(), 0);
 });
+
+const dots = (page: Page, scope = '.rail') => page.locator(`${scope} .dot`);
+
+test('更新のドット：初めて開いたときは付かず、別の図解の書き換え・新しい図解で行と見出しに付き、数や文字は出ず、開くと消え、再読み込みしても残る', async (t) => {
+  const { engineeringRoot, write } = setup(t);
+  write('SOL-1', 'a.html', '図解A');
+  write('SOL-2', 'b.html', '図解B');
+  touch(engineeringRoot, 'SOL-1', 'a.html', 1);
+  touch(engineeringRoot, 'SOL-2', 'b.html', 30);
+  const viewer = await startViewer(t, engineeringRoot);
+  const page = await viewer.open({ width: 1000, height: 700 });
+  assert.equal(await dots(page).count(), 0);
+
+  write('SOL-2', 'b.html', '図解B');
+  write('SOL-3', 'c.html', '図解C');
+  await page.waitForFunction(
+    () => document.querySelectorAll('.grp > .h .dot').length === 2,
+    undefined,
+    {
+      timeout: POLL_WAIT_MS,
+    },
+  );
+  const heads = page.locator('.grp > .h');
+  const marked = async () =>
+    (await heads.evaluateAll((els) =>
+      els.map((el) => [el.querySelector('.no')?.textContent, !!el.querySelector('.dot')]),
+    )) as [string, boolean][];
+  assert.deepEqual(
+    (await marked())
+      .filter(([, dot]) => dot)
+      .map(([id]) => id)
+      .sort(),
+    ['2', '3'],
+  );
+  // 数や文字は出ない
+  assert.equal(await dots(page).first().innerText(), '');
+  assert.equal(await dots(page).first().getAttribute('aria-label'), '更新');
+
+  await page.reload();
+  await page.waitForFunction(() => document.querySelector('iframe')?.getAttribute('src'));
+  await page.waitForFunction(
+    () => document.querySelectorAll('.grp > .h .dot').length === 2,
+    undefined,
+    {
+      timeout: POLL_WAIT_MS,
+    },
+  );
+
+  // 開くと、行のドットも、中の更新が無くなった見出しのドットも消える。別のissueのドットは残る
+  await heads.filter({ hasText: '2' }).first().click();
+  assert.equal(await page.locator('.f .dot').count(), 1);
+  await page.locator('.f', { hasText: '図解B' }).click();
+  assert.equal(await page.locator('.f .dot').count(), 0);
+  assert.deepEqual(
+    (await marked()).filter(([, dot]) => dot).map(([id]) => id),
+    ['3'],
+  );
+});
+
+test('更新のドット：いま見ている図解が書き換わっても付かない', async (t) => {
+  const { engineeringRoot, write } = setup(t);
+  write('SOL-1', 'a.html', '図解A', '<p id="v">版1</p>');
+  const viewer = await startViewer(t, engineeringRoot);
+  const page = await viewer.open({ width: 1000, height: 700 });
+  await page.frameLocator('#frame').locator('#v').waitFor();
+
+  write('SOL-1', 'a.html', '図解A', '<p id="v">版2</p>');
+  await page.waitForFunction(
+    () =>
+      (document.getElementById('frame') as HTMLIFrameElement).contentDocument?.getElementById('v')
+        ?.textContent === '版2',
+    undefined,
+    { timeout: POLL_WAIT_MS },
+  );
+  await page.waitForTimeout(500);
+  assert.equal(await dots(page).count(), 0);
+});

@@ -109,3 +109,11 @@ export function formatAgo(mtime, now = Date.now()) {
   const date = new Date(mtime);
   return `${date.getMonth() + 1}/${date.getDate()}`;
 }
+
+/**
+ * 更新のドットを付けるか。開いたことがあれば、そのとき見た更新時刻より新しいとき。
+ * 開いたことが無ければ、`baseline`（初めて使った時点の最新の更新時刻）より新しいとき
+ */
+export function isUpdated(entry, seen, baseline) {
+  return entry.mtime > (seen[entryKey(entry)] ?? baseline);
+}
