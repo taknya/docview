@@ -1,4 +1,4 @@
-// Illustrate：共有ドライブのEngineering以下のHTMLと、外付けHDDの制作data（`/data/pipeline/…`・`/data/shorts/…`の音声・動画・画像）を配信する、machineに1つの常駐service。
+// Illustrate：共有ドライブのEngineering以下のHTMLと、外付けHDDの制作data（`/data/pipeline/…`・`/data/shorts/…`・`/data/issues/…`の音声・動画・画像）を配信する、machineに1つの常駐service。
 // 設定（人の値）はLocal Stateの`config/services/illustrate.json`、runtime・processの記録は`state/services/illustrate/`に置く。
 // 外部公開のtunnel（ngrok）の設定は、設定の`tunnel`に持つ。
 
@@ -68,7 +68,7 @@ interface IllustratePaths {
   tunnelLock: string;
   tunnelLog: string;
   trafficPolicy: string;
-  /** 外付けHDDの制作dataの入口（Local Stateの`data/pipeline`・`data/shorts`）。設定には持たず、起動のたびにLocal Stateから渡す */
+  /** 外付けHDDの制作dataの入口（Local Stateの`data/pipeline`・`data/shorts`・`data/issues`）。設定には持たず、起動のたびにLocal Stateから渡す */
   dataRoots: DataRoots;
 }
 

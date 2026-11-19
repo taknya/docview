@@ -180,7 +180,7 @@ export function servedFileFromRequestUrl(
  * 外付けHDDの制作dataの置き場。URLは`/data/<置き場>/<相対path>`で、置き場はLocal Stateの
  * `data/<置き場>`（入口。symlinkでよい）の中を指す。写しは作らず、元の置き場のfileをそのまま配る。
  */
-export const DATA_MOUNTS = Object.freeze(['pipeline', 'shorts'] as const);
+export const DATA_MOUNTS = Object.freeze(['pipeline', 'shorts', 'issues'] as const);
 export type DataMount = (typeof DATA_MOUNTS)[number];
 export type DataRoots = Partial<Record<DataMount, string>>;
 

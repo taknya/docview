@@ -32,7 +32,12 @@ function connectedDataRoots(t: TestContext) {
   t.after(() => rmSync(disk, { recursive: true, force: true }));
   mkdirSync(path.join(disk, 'pipeline'));
   mkdirSync(path.join(disk, 'shorts'));
-  return { pipeline: path.join(disk, 'pipeline'), shorts: path.join(disk, 'shorts') };
+  mkdirSync(path.join(disk, 'issues'));
+  return {
+    pipeline: path.join(disk, 'pipeline'),
+    shorts: path.join(disk, 'shorts'),
+    issues: path.join(disk, 'issues'),
+  };
 }
 
 async function startViewer(
@@ -119,7 +124,11 @@ test('外付けHDDがつながっていないと上部に帯が出て、つな�
   const { engineeringRoot, write } = setup(t);
   write('SOL-1', 'a.html', '図解A');
   const disk = path.join(path.dirname(engineeringRoot), 'sapilio-data');
-  const dataRoots = { pipeline: path.join(disk, 'pipeline'), shorts: path.join(disk, 'shorts') };
+  const dataRoots = {
+    pipeline: path.join(disk, 'pipeline'),
+    shorts: path.join(disk, 'shorts'),
+    issues: path.join(disk, 'issues'),
+  };
   const viewer = await startViewer(t, engineeringRoot, {}, dataRoots);
   const page = await viewer.open({ width: 940, height: 700 });
   const hdd = page.locator('#hdd');
@@ -135,6 +144,7 @@ test('外付けHDDがつながっていないと上部に帯が出て、つな�
 
   mkdirSync(dataRoots.pipeline, { recursive: true });
   mkdirSync(dataRoots.shorts, { recursive: true });
+  mkdirSync(dataRoots.issues, { recursive: true });
   await hdd.waitFor({ state: 'hidden', timeout: POLL_WAIT_MS });
   rmSync(disk, { recursive: true });
   await hdd.waitFor({ state: 'visible', timeout: POLL_WAIT_MS });

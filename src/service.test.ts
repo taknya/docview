@@ -80,11 +80,12 @@ test('Google DriveのEngineering rootだけをmachine configに保存する', (t
   );
 });
 
-test('HDDの置き場の入口は、設定に持たず、Local Stateのdata/pipelineとdata/shortsから得る', (t) => {
+test('HDDの置き場の入口は、設定に持たず、Local Stateのdata/pipeline・data/shorts・data/issuesから得る', (t) => {
   const { localState } = setup(t);
   assert.deepEqual(illustratePaths(localState).dataRoots, {
     pipeline: path.join(localState.root, 'data', 'pipeline'),
     shorts: path.join(localState.root, 'data', 'shorts'),
+    issues: path.join(localState.root, 'data', 'issues'),
   });
 });
 
@@ -431,13 +432,14 @@ function setupData(t: TestContext) {
   const dataRoots = {
     pipeline: path.join(base, 'local-state', 'data', 'pipeline'),
     shorts: path.join(base, 'local-state', 'data', 'shorts'),
+    issues: path.join(base, 'local-state', 'data', 'issues'),
   };
   mkdirSync(path.join(base, 'local-state', 'data'), { recursive: true });
-  for (const mount of ['pipeline', 'shorts'] as const) {
+  for (const mount of ['pipeline', 'shorts', 'issues'] as const) {
     mkdirSync(path.join(disk, mount), { recursive: true });
     symlinkSync(path.join(disk, mount), dataRoots[mount]);
   }
-  const put = (mount: 'pipeline' | 'shorts', file: string, body: string | Buffer) => {
+  const put = (mount: 'pipeline' | 'shorts' | 'issues', file: string, body: string | Buffer) => {
     const destination = path.join(disk, mount, file);
     mkdirSync(path.dirname(destination), { recursive: true });
     writeFileSync(destination, body);
@@ -454,6 +456,10 @@ test('request URLは、/data/<置き場>/の相対pathだけを取り出し、�
   assert.deepEqual(dataFileFromRequestUrl('/data/shorts/x.mp4'), {
     mount: 'shorts',
     relativeFile: 'x.mp4',
+  });
+  assert.deepEqual(dataFileFromRequestUrl('/data/issues/SOL-1985/a.mp3'), {
+    mount: 'issues',
+    relativeFile: 'SOL-1985/a.mp3',
   });
   assert.equal(dataFileFromRequestUrl('/data/backups/x.mp4'), null);
   assert.equal(dataFileFromRequestUrl('/data/pipeline/'), null);
@@ -552,6 +558,7 @@ test('runtime serverは、HDDの音声・動画・画像をRange付きで配り�
   put('pipeline', 'runs/episodes/r1/phases/narrate/audio.m4a', audio);
   put('shorts', '2026-11-x/builds/a/a.mp4', 'video-body');
   put('shorts', 'cover.png', 'png-body');
+  put('issues', 'SOL-1/a.mp3', 'issue-audio');
   put('pipeline', 'runs/script.json', '{}');
   put('pipeline', 'runs/page.html', '<p>x</p>');
   put('pipeline', 'runs/.hidden.mp3', 'x');
@@ -586,6 +593,9 @@ test('runtime serverは、HDDの音声・動画・画像をRange付きで配り�
   assert.equal(video.headers.get('content-type'), 'video/mp4');
   assert.equal(await video.text(), 'video-body');
   assert.equal((await fetch(`${origin}/data/shorts/cover.png`)).status, 200);
+  const issueAudio = await fetch(`${origin}/data/issues/SOL-1/a.mp3`);
+  assert.equal(issueAudio.status, 200);
+  assert.equal(await issueAudio.text(), 'issue-audio');
 
   for (const notServed of [
     '/data/pipeline/runs/script.json',
