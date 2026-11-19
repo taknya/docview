@@ -14,6 +14,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
+import net from 'node:net';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { pathToFileURL } from 'node:url';
@@ -678,4 +679,34 @@ test('runtime serverは、fileを読めないときも落ちず、続けて応�
   assert.equal((await fetch(`${origin}/data/pipeline/dir.mp3`)).status, 404);
   assert.equal((await fetch(`${origin}/data/pipeline/ok.mp3`)).status, 200);
   assert.equal((await fetch(`${origin}/SOL-1/ok.html`)).status, 200);
+});
+
+test('runtime serverは、clientが応答の前や途中で切っても落ちない（HDDもDriveも）', async (t) => {
+  const { dataRoots, engineeringRoot, put, write } = setupData(t);
+  write('big.html', '<p>x</p>'.repeat(200_000));
+  put('pipeline', 'big.mp3', Buffer.alloc(8_000_000, 1));
+  const port = await startRuntime(
+    t,
+    path.join(import.meta.dirname, 'runtime-server.ts'),
+    engineeringRoot,
+    dataRoots,
+  );
+  // 要求を送った直後に、応答を読まずにsocketを壊す。開く前・流している途中のどちらでも落ちないよう、数を重ねる
+  const abort = (route: string) =>
+    new Promise<void>((resolve) => {
+      const socket = net.connect(port, '127.0.0.1', () => {
+        socket.write(`GET ${route} HTTP/1.1\r\nHost: x\r\nRange: bytes=0-\r\n\r\n`);
+        socket.destroy();
+      });
+      socket.once('close', () => resolve());
+      socket.on('error', () => {});
+    });
+  for (let index = 0; index < 100; index += 1) {
+    await abort('/data/pipeline/big.mp3');
+    await abort('/SOL-1/big.html');
+  }
+  assert.equal(
+    (await fetch(`http://127.0.0.1:${port}/data/pipeline/big.mp3`, { method: 'HEAD' })).status,
+    200,
+  );
 });

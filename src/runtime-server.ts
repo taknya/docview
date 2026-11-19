@@ -245,12 +245,16 @@ function sendFile(
     return;
   }
   const stream = createReadStream(file.absolutePath, { start, end });
+  // 開く前にclientが切れたら、読まずに閉じる（閉じた応答へpipeすると例外になる）
+  response.once('close', () => stream.destroy());
   stream.once('error', () => {
+    if (response.destroyed) return;
     if (!response.headersSent) notFound(response);
     else response.destroy();
   });
   // 開けてから応答を始める。開けなければ404にできる
   stream.once('open', () => {
+    if (response.destroyed) return;
     response.writeHead(range ? 206 : 200, headers);
     // 途中の失敗・client切断で、双方を閉じる（errorは受けるので、processは落ちない）
     pipeline(stream, response, () => {});
