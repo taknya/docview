@@ -26,7 +26,21 @@ function setup(t: TestContext) {
   return { engineeringRoot, write };
 }
 
-async function startViewer(t: TestContext, engineeringRoot: string, env: NodeJS.ProcessEnv = {}) {
+/** つながっている外付けHDDの置き場。既定では、帯を出さないために使う */
+function connectedDataRoots(t: TestContext) {
+  const disk = realpathSync(mkdtempSync(path.join(tmpdir(), 'sapilio-illustrate-disk-')));
+  t.after(() => rmSync(disk, { recursive: true, force: true }));
+  mkdirSync(path.join(disk, 'pipeline'));
+  mkdirSync(path.join(disk, 'shorts'));
+  return { pipeline: path.join(disk, 'pipeline'), shorts: path.join(disk, 'shorts') };
+}
+
+async function startViewer(
+  t: TestContext,
+  engineeringRoot: string,
+  env: NodeJS.ProcessEnv = {},
+  dataRoots: Record<string, string> = connectedDataRoots(t),
+) {
   const port = 52000 + Math.floor(Math.random() * 5000);
   const child = spawn(process.execPath, [path.join(import.meta.dirname, 'runtime-server.ts')], {
     env: {
@@ -41,6 +55,7 @@ async function startViewer(t: TestContext, engineeringRoot: string, env: NodeJS.
         port,
         engineeringRoot,
         healthPath: '/__health',
+        dataRoots,
       }),
       ILLUSTRATE_SOURCE_TREE_SHA: 'a'.repeat(40),
     },
@@ -99,6 +114,31 @@ for (const size of [
     }
   });
 }
+
+test('外付けHDDがつながっていないと上部に帯が出て、つなぐと消え、外すとまた出る', async (t) => {
+  const { engineeringRoot, write } = setup(t);
+  write('SOL-1', 'a.html', '図解A');
+  const disk = path.join(path.dirname(engineeringRoot), 'sapilio-data');
+  const dataRoots = { pipeline: path.join(disk, 'pipeline'), shorts: path.join(disk, 'shorts') };
+  const viewer = await startViewer(t, engineeringRoot, {}, dataRoots);
+  const page = await viewer.open({ width: 940, height: 700 });
+  const hdd = page.locator('#hdd');
+
+  await hdd.waitFor({ state: 'visible' });
+  assert.match(
+    await hdd.innerText(),
+    /外付けHDDがつながっていません\s*音声・動画の一部は再生できません。つなぐと、この帯は消えます。/,
+  );
+  const bar = await box(page, '.bar');
+  const strip = await box(page, '#hdd');
+  assert.ok(strip.y >= bar.y + bar.height - 1, '帯がバーの下（本文の上）に出ていない');
+
+  mkdirSync(dataRoots.pipeline, { recursive: true });
+  mkdirSync(dataRoots.shorts, { recursive: true });
+  await hdd.waitFor({ state: 'hidden', timeout: POLL_WAIT_MS });
+  rmSync(disk, { recursive: true });
+  await hdd.waitFor({ state: 'visible', timeout: POLL_WAIT_MS });
+});
 
 test('バーに「最新」ボタンは無く、「単独で開く」は28pxのアイコンのボタンで、別タブで開く', async (t) => {
   const { engineeringRoot, write } = setup(t);

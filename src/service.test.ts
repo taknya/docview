@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  renameSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -18,7 +20,13 @@ import { pathToFileURL } from 'node:url';
 
 import { LocalState } from '@sapilio/dev';
 
-import { resolveServedFile, servedFileFromRequestUrl } from './path-policy.ts';
+import {
+  dataFileFromRequestUrl,
+  dataMountsConnected,
+  resolveDataFile,
+  resolveServedFile,
+  servedFileFromRequestUrl,
+} from './path-policy.ts';
 import {
   configureIllustrate,
   illustratePaths,
@@ -69,6 +77,14 @@ test('Google DriveのEngineering rootだけをmachine configに保存する', (t
     JSON.parse(readFileSync(illustratePaths(localState).config, 'utf8')).engineeringRoot,
     engineeringRoot,
   );
+});
+
+test('HDDの置き場の入口は、設定に持たず、Local Stateのdata/pipelineとdata/shortsから得る', (t) => {
+  const { localState } = setup(t);
+  assert.deepEqual(illustratePaths(localState).dataRoots, {
+    pipeline: path.join(localState.root, 'data', 'pipeline'),
+    shorts: path.join(localState.root, 'data', 'shorts'),
+  });
 });
 
 test('設定は人の値の置き場config/services/illustrate.jsonにあり、無ければ置き場の案内をして止まる', (t) => {
@@ -230,7 +246,12 @@ test('request URLは識別子とexact fileを取り出し、directory URLと形�
   assert.equal(servedFileFromRequestUrl('/P-1/mock.html'), null);
 });
 
-async function startRuntime(t: TestContext, runtimeServer: string, engineeringRoot: string) {
+async function startRuntime(
+  t: TestContext,
+  runtimeServer: string,
+  engineeringRoot: string,
+  dataRoots?: Record<string, string>,
+) {
   const port = 52000 + Math.floor(Math.random() * 5000);
   const child = spawn(process.execPath, [runtimeServer], {
     env: {
@@ -242,6 +263,7 @@ async function startRuntime(t: TestContext, runtimeServer: string, engineeringRo
         port,
         engineeringRoot,
         healthPath: '/__health',
+        ...(dataRoots ? { dataRoots } : {}),
       }),
       ILLUSTRATE_SOURCE_TREE_SHA: 'a'.repeat(40),
     },
@@ -399,4 +421,261 @@ test('登録済みのruntimeは、登録したときのmanifestのfileがそろ�
 
   rmSync(path.join(runtimeDirectory, 'path-policy.ts'));
   await assert.rejects(() => illustrateStatus(localState), /runtime bundle is incomplete/);
+});
+
+/** 外付けHDD（`/Volumes/media`）を、実体のdirectoryと、Local Stateの`data/`からのsymlinkで真似る */
+function setupData(t: TestContext) {
+  const { base, engineeringRoot, write } = setup(t);
+  const disk = path.join(base, 'sapilio-data');
+  const dataRoots = {
+    pipeline: path.join(base, 'local-state', 'data', 'pipeline'),
+    shorts: path.join(base, 'local-state', 'data', 'shorts'),
+  };
+  mkdirSync(path.join(base, 'local-state', 'data'), { recursive: true });
+  for (const mount of ['pipeline', 'shorts'] as const) {
+    mkdirSync(path.join(disk, mount), { recursive: true });
+    symlinkSync(path.join(disk, mount), dataRoots[mount]);
+  }
+  const put = (mount: 'pipeline' | 'shorts', file: string, body: string | Buffer) => {
+    const destination = path.join(disk, mount, file);
+    mkdirSync(path.dirname(destination), { recursive: true });
+    writeFileSync(destination, body);
+    return destination;
+  };
+  return { base, disk, dataRoots, engineeringRoot, write, put };
+}
+
+test('request URLは、/data/<置き場>/の相対pathだけを取り出し、知らない置き場やdirectory URLを受け入れない', () => {
+  assert.deepEqual(dataFileFromRequestUrl('/data/pipeline/runs/a%20b/audio.m4a?x=1'), {
+    mount: 'pipeline',
+    relativeFile: 'runs/a b/audio.m4a',
+  });
+  assert.deepEqual(dataFileFromRequestUrl('/data/shorts/x.mp4'), {
+    mount: 'shorts',
+    relativeFile: 'x.mp4',
+  });
+  assert.equal(dataFileFromRequestUrl('/data/backups/x.mp4'), null);
+  assert.equal(dataFileFromRequestUrl('/data/pipeline/'), null);
+  assert.equal(dataFileFromRequestUrl('/data/pipeline'), null);
+  assert.equal(dataFileFromRequestUrl('/SOL-1/data/pipeline/x.mp4'), null);
+});
+
+test('HDDの置き場は、入口がsymlinkでも、音声・動画・画像の実体を解決する', (t) => {
+  const { dataRoots, put } = setupData(t);
+  const audio = put('pipeline', 'runs/episodes/r1/phases/narrate/audio.m4a', 'audio');
+  for (const file of ['a.mp4', 'b.webm', 'c.PNG', 'd.svg']) put('shorts', file, 'x');
+  assert.equal(
+    resolveDataFile({
+      dataRoots,
+      mount: 'pipeline',
+      relativeFile: 'runs/episodes/r1/phases/narrate/audio.m4a',
+    }).absolutePath,
+    realpathSync(audio),
+  );
+  for (const file of ['a.mp4', 'b.webm', 'c.PNG', 'd.svg']) {
+    assert.ok(resolveDataFile({ dataRoots, mount: 'shorts', relativeFile: file }));
+  }
+});
+
+test('HDDの置き場は、HTML・JSON・隠しfile・秘密らしい名前・置き場の外・知らない置き場を配らない', (t) => {
+  const { base, dataRoots, put } = setupData(t);
+  put('pipeline', 'page.html', '<p>x</p>');
+  put('pipeline', 'script.json', '{}');
+  put('pipeline', 'noext', 'x');
+  put('pipeline', '.hidden/a.mp3', 'x');
+  put('pipeline', '.a.mp3', 'x');
+  put('pipeline', 'secret/a.mp3', 'x');
+  put('pipeline', 'client-secret.png', 'x');
+  put('pipeline', 'ok.mp3', 'x');
+  writeFileSync(path.join(base, 'outside.mp3'), 'outside');
+  const resolve = (relativeFile: string, mount = 'pipeline') =>
+    resolveDataFile({ dataRoots, mount, relativeFile });
+  for (const file of [
+    'page.html',
+    'script.json',
+    'noext',
+    '.hidden/a.mp3',
+    '.a.mp3',
+    'secret/a.mp3',
+    'client-secret.png',
+    '../outside.mp3',
+    '../../outside.mp3',
+    '/etc/passwd.mp3',
+    'ok.mp3/..',
+    'missing.mp3',
+    '',
+  ]) {
+    assert.throws(() => resolve(file), Error, file);
+  }
+  assert.throws(() => resolve('ok.mp3', 'backups'));
+  assert.throws(() => resolve('ok.mp3', '__proto__'));
+});
+
+test('HDDの置き場の中から、外・HTML・隠しfileを指すsymlinkは配らない。中のmediaへのsymlinkは配る', (t) => {
+  const { base, disk, dataRoots, put } = setupData(t);
+  writeFileSync(path.join(base, 'outside.mp3'), 'outside');
+  put('shorts', 'real.mp4', 'video');
+  put('shorts', 'page.html', '<p>x</p>');
+  put('shorts', '.hidden.mp4', 'x');
+  symlinkSync(path.join(base, 'outside.mp3'), path.join(disk, 'shorts', 'to-outside.mp3'));
+  symlinkSync(path.join(disk, 'shorts', 'page.html'), path.join(disk, 'shorts', 'to-html.png'));
+  symlinkSync(path.join(disk, 'shorts', '.hidden.mp4'), path.join(disk, 'shorts', 'to-hidden.mp4'));
+  symlinkSync(path.join(disk, 'shorts', 'real.mp4'), path.join(disk, 'shorts', 'alias.mp4'));
+  for (const file of ['to-outside.mp3', 'to-html.png', 'to-hidden.mp4']) {
+    assert.throws(
+      () => resolveDataFile({ dataRoots, mount: 'shorts', relativeFile: file }),
+      Error,
+      file,
+    );
+  }
+  assert.equal(
+    resolveDataFile({ dataRoots, mount: 'shorts', relativeFile: 'alias.mp4' }).absolutePath,
+    realpathSync(path.join(disk, 'shorts', 'real.mp4')),
+  );
+});
+
+test('HDDの入口が無い・リンク先が無い（外れている）ときは投げ、つながっているかはfalseになる', (t) => {
+  const { disk, dataRoots, put } = setupData(t);
+  put('pipeline', 'a.mp3', 'x');
+  assert.equal(dataMountsConnected(dataRoots), true);
+  rmSync(path.join(disk, 'pipeline'), { recursive: true });
+  assert.throws(() => resolveDataFile({ dataRoots, mount: 'pipeline', relativeFile: 'a.mp3' }));
+  assert.equal(dataMountsConnected(dataRoots), false);
+  assert.equal(dataMountsConnected({}), false);
+  assert.throws(() => resolveDataFile({ dataRoots: {}, mount: 'pipeline', relativeFile: 'a.mp3' }));
+});
+
+test('runtime serverは、HDDの音声・動画・画像をRange付きで配り、HTML・JSON・隠しfile・置き場の外は404にする', async (t) => {
+  const { base, disk, dataRoots, engineeringRoot, put } = setupData(t);
+  const audio = Buffer.from('0123456789abcdef');
+  put('pipeline', 'runs/episodes/r1/phases/narrate/audio.m4a', audio);
+  put('shorts', '2026-11-x/builds/a/a.mp4', 'video-body');
+  put('shorts', 'cover.png', 'png-body');
+  put('pipeline', 'runs/script.json', '{}');
+  put('pipeline', 'runs/page.html', '<p>x</p>');
+  put('pipeline', 'runs/.hidden.mp3', 'x');
+  put('pipeline', 'runs/client-secret.mp3', 'x');
+  writeFileSync(path.join(base, 'outside.mp3'), 'outside');
+  symlinkSync(path.join(base, 'outside.mp3'), path.join(disk, 'pipeline', 'runs', 'link.mp3'));
+  const port = await startRuntime(
+    t,
+    path.join(import.meta.dirname, 'runtime-server.ts'),
+    engineeringRoot,
+    dataRoots,
+  );
+  const origin = `http://127.0.0.1:${port}`;
+  const url = '/data/pipeline/runs/episodes/r1/phases/narrate/audio.m4a';
+
+  const full = await fetch(`${origin}${url}`);
+  assert.equal(full.status, 200);
+  assert.equal(full.headers.get('content-type'), 'audio/mp4');
+  assert.equal(full.headers.get('cache-control'), 'no-store');
+  assert.equal(full.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(full.headers.get('accept-ranges'), 'bytes');
+  assert.deepEqual(Buffer.from(await full.arrayBuffer()), audio);
+  const partial = await fetch(`${origin}${url}`, { headers: { range: 'bytes=2-5' } });
+  assert.equal(partial.status, 206);
+  assert.equal(partial.headers.get('content-range'), 'bytes 2-5/16');
+  assert.equal(await partial.text(), '2345');
+  const head = await fetch(`${origin}${url}`, { method: 'HEAD' });
+  assert.equal(head.status, 200);
+  assert.equal(head.headers.get('content-length'), '16');
+  assert.equal((await fetch(`${origin}${url}`, { headers: { range: 'bytes=99-' } })).status, 416);
+  const video = await fetch(`${origin}/data/shorts/2026-11-x/builds/a/a.mp4`);
+  assert.equal(video.headers.get('content-type'), 'video/mp4');
+  assert.equal(await video.text(), 'video-body');
+  assert.equal((await fetch(`${origin}/data/shorts/cover.png`)).status, 200);
+
+  for (const notServed of [
+    '/data/pipeline/runs/script.json',
+    '/data/pipeline/runs/page.html',
+    '/data/pipeline/runs/.hidden.mp3',
+    '/data/pipeline/runs/client-secret.mp3',
+    '/data/pipeline/runs/link.mp3',
+    '/data/pipeline/runs/missing.mp3',
+    '/data/pipeline/%2e%2e/outside.mp3',
+    '/data/pipeline/runs/',
+    '/data/backups/x.mp3',
+    '/data/pipeline',
+    '/data/',
+  ]) {
+    assert.equal((await fetch(`${origin}${notServed}`)).status, 404, notServed);
+  }
+  assert.equal((await fetch(`${origin}/data/pipeline/a.mp3`, { method: 'POST' })).status, 405);
+  // 一覧に出るのはDriveのHTMLだけ
+  assert.deepEqual(await (await fetch(`${origin}/__index.json`)).json(), []);
+  assert.deepEqual(await (await fetch(`${origin}/__external-media.json`)).json(), {
+    externalMedia: { connected: true },
+  });
+});
+
+test('runtime serverは、HDDが外れても落ちず、/data/…は404、つながっていないと答え、つなぎ直すと戻る', async (t) => {
+  const { disk, dataRoots, engineeringRoot, put, write } = setupData(t);
+  write('mock.html', '<p>drive</p>');
+  put('pipeline', 'a.mp3', 'audio');
+  const port = await startRuntime(
+    t,
+    path.join(import.meta.dirname, 'runtime-server.ts'),
+    engineeringRoot,
+    dataRoots,
+  );
+  const origin = `http://127.0.0.1:${port}`;
+  const media = async () =>
+    ((await (await fetch(`${origin}/__external-media.json`)).json()) as { externalMedia: unknown })
+      .externalMedia;
+  assert.equal((await fetch(`${origin}/data/pipeline/a.mp3`)).status, 200);
+
+  const parked = `${disk}-parked`;
+  renameSync(disk, parked);
+  assert.equal((await fetch(`${origin}/data/pipeline/a.mp3`)).status, 404);
+  assert.deepEqual(await media(), { connected: false });
+  assert.equal((await fetch(`${origin}/SOL-1/mock.html`)).status, 200);
+
+  renameSync(parked, disk);
+  assert.equal((await fetch(`${origin}/data/pipeline/a.mp3`)).status, 200);
+  assert.deepEqual(await media(), { connected: true });
+});
+
+test('runtime serverは、dataRootsの設定が無くても落ちず、/data/…は404でつながっていないと答える', async (t) => {
+  const { engineeringRoot } = setup(t);
+  const port = await startRuntime(
+    t,
+    path.join(import.meta.dirname, 'runtime-server.ts'),
+    engineeringRoot,
+  );
+  const origin = `http://127.0.0.1:${port}`;
+  assert.equal((await fetch(`${origin}/data/pipeline/a.mp3`)).status, 404);
+  assert.deepEqual(await (await fetch(`${origin}/__external-media.json`)).json(), {
+    externalMedia: { connected: false },
+  });
+});
+
+test('runtime serverは、fileを読めないときも落ちず、続けて応答する（Drive・HDDとも）', async (t) => {
+  const { dataRoots, engineeringRoot, put, write } = setupData(t);
+  const drive = write('locked.html', '<p>locked</p>');
+  write('ok.html', '<p>ok</p>');
+  const hdd = put('pipeline', 'locked.mp3', 'audio');
+  put('pipeline', 'dir.mp3/inner.mp3', 'x');
+  put('pipeline', 'ok.mp3', 'fine');
+  const port = await startRuntime(
+    t,
+    path.join(import.meta.dirname, 'runtime-server.ts'),
+    engineeringRoot,
+    dataRoots,
+  );
+  const origin = `http://127.0.0.1:${port}`;
+  chmodSync(hdd, 0o000);
+  chmodSync(drive, 0o000);
+  t.after(() => {
+    for (const file of [hdd, drive]) if (existsSync(file)) chmodSync(file, 0o600);
+  });
+  // 開けなければ、応答を始める前に失敗するので404。権限が効かない環境（root）では飛ばす
+  if (process.getuid?.() !== 0) {
+    assert.equal((await fetch(`${origin}/data/pipeline/locked.mp3`)).status, 404);
+    assert.equal((await fetch(`${origin}/SOL-1/locked.html`)).status, 404);
+  }
+  // directoryをfileとして読もうとしても、404で落ちない
+  assert.equal((await fetch(`${origin}/data/pipeline/dir.mp3`)).status, 404);
+  assert.equal((await fetch(`${origin}/data/pipeline/ok.mp3`)).status, 200);
+  assert.equal((await fetch(`${origin}/SOL-1/ok.html`)).status, 200);
 });

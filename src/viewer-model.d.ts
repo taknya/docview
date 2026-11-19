@@ -26,3 +26,4 @@ export function formatTime(mtime: number): string;
 export function shortId(id: string): string;
 export function formatAgo(mtime: number, now?: number): string;
 export function isUpdated(entry: Entry, seen: Record<string, number>, baseline: number): boolean;
+export function isExternalMediaDisconnected(payload: unknown): boolean;

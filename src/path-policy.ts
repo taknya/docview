@@ -175,3 +175,99 @@ export function servedFileFromRequestUrl(
   if (!isServedId(id) || segments.length === 0) return null;
   return { id, relativeFile: segments.join('/') };
 }
+
+/**
+ * 外付けHDDの制作dataの置き場。URLは`/data/<置き場>/<相対path>`で、置き場はLocal Stateの
+ * `data/<置き場>`（入口。symlinkでよい）の中を指す。写しは作らず、元の置き場のfileをそのまま配る。
+ */
+export const DATA_MOUNTS = Object.freeze(['pipeline', 'shorts'] as const);
+export type DataMount = (typeof DATA_MOUNTS)[number];
+export type DataRoots = Partial<Record<DataMount, string>>;
+
+/** HDDから配るのは、音声・動画・画像だけ（HTML・JSON・台本などは配らない） */
+const DATA_EXTENSIONS = new Set([
+  '.mp3',
+  '.m4a',
+  '.wav',
+  '.ogg',
+  '.mp4',
+  '.webm',
+  '.png',
+  '.jpg',
+  '.jpeg',
+  '.gif',
+  '.webp',
+  '.avif',
+  '.svg',
+]);
+
+function isDataMount(value: string | undefined): value is DataMount {
+  return (DATA_MOUNTS as readonly string[]).includes(value ?? '');
+}
+
+/** `/data/<置き場>/<相対path>`のrequest URLから、置き場と相対pathを取り出す。形が違えばnull */
+export function dataFileFromRequestUrl(
+  requestUrl: string | undefined,
+): { mount: DataMount; relativeFile: string } | null {
+  let pathname: string;
+  try {
+    pathname = decodeURIComponent(new URL(requestUrl ?? '', 'http://localhost').pathname);
+  } catch {
+    return null;
+  }
+  if (pathname.endsWith('/')) return null;
+  const [data, mount, ...segments] = pathname.replace(/^\/+/, '').split('/');
+  if (data !== 'data' || !isDataMount(mount) || segments.length === 0) return null;
+  return { mount, relativeFile: segments.join('/') };
+}
+
+/**
+ * 置き場の入口（`data/pipeline`など。symlinkでよい）の中のfileを、実体のpathへ解決する。
+ * 実体は入口のlink先（realpath）の中に収まり、配ってよい名前と拡張子でなければ、投げる。
+ */
+export function resolveDataFile({
+  dataRoots,
+  mount,
+  relativeFile,
+}: {
+  dataRoots: DataRoots;
+  mount: string;
+  relativeFile: string;
+}): ServedFile {
+  const entrance = isDataMount(mount) ? dataRoots[mount] : undefined;
+  if (!entrance || !path.isAbsolute(entrance)) {
+    throw new Error(`Illustrate data mount is not configured: ${mount}`);
+  }
+  const segments = pathSegments(relativeFile);
+  const extension = path.extname(segments.at(-1) ?? '').toLowerCase();
+  if (!DATA_EXTENSIONS.has(extension)) {
+    throw new Error(`Illustrate does not serve ${extension || 'extensionless'} data files`);
+  }
+  const root = realpathSync(entrance);
+  if (!lstatSync(root).isDirectory()) throw new Error('Illustrate data mount is not a directory');
+  const absolutePath = realpathSync(path.join(root, ...segments));
+  assertInside(root, absolutePath);
+  // 置き場の中の別名へのsymlinkでも、その先が配ってよい名前でなければ配らない
+  const target = path.relative(root, absolutePath).split(path.sep);
+  if (
+    !target.every(isServableName) ||
+    !DATA_EXTENSIONS.has(path.extname(absolutePath).toLowerCase())
+  ) {
+    throw new Error('Illustrate data target is not servable');
+  }
+  if (!lstatSync(absolutePath).isFile()) throw new Error('Illustrate target is not a file');
+  return { absolutePath, relativeFile: segments.join('/'), extension };
+}
+
+/** 外付けHDDがつながっているか（置き場の入口がすべて、実在するdirectoryに解決できるか） */
+export function dataMountsConnected(dataRoots: DataRoots): boolean {
+  return DATA_MOUNTS.every((mount) => {
+    const entrance = dataRoots[mount];
+    if (!entrance) return false;
+    try {
+      return lstatSync(realpathSync(entrance)).isDirectory();
+    } catch {
+      return false;
+    }
+  });
+}

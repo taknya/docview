@@ -8,6 +8,7 @@ import {
   groupEntries,
   isUpdated,
   hashFor,
+  isExternalMediaDisconnected,
   keyFromHash,
   latestEntry,
   routeFor,
@@ -161,4 +162,12 @@ test('isUpdatedは、前に開いた後に書き換わった・開いたこと�
   // 開いたことがある：そのときの更新時刻より新しければ更新（基準は見ない）
   assert.equal(isUpdated(entry, { 'SOL-1/a.html': 100 }, 0), false);
   assert.equal(isUpdated(entry, { 'SOL-1/a.html': 90 }, 1000), true);
+});
+
+test('isExternalMediaDisconnectedは、つながっていないと確かに答えたときだけtrueにする', () => {
+  assert.equal(isExternalMediaDisconnected({ externalMedia: { connected: false } }), true);
+  assert.equal(isExternalMediaDisconnected({ externalMedia: { connected: true } }), false);
+  assert.equal(isExternalMediaDisconnected({}), false);
+  assert.equal(isExternalMediaDisconnected(null), false);
+  assert.equal(isExternalMediaDisconnected(undefined), false);
 });

@@ -44,6 +44,9 @@ input,select,button{font:inherit;color:var(--fg)}
 .bar .iconbtn{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border:1px solid var(--line);background:var(--card);border-radius:6px;color:var(--mute);text-decoration:none}
 .bar .iconbtn:hover{color:var(--fg)}
 .bar .iconbtn[hidden]{display:none}
+.hdd{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:7px 12px;background:var(--waitbg);border-bottom:1px solid var(--line);border-left:4px solid var(--wait);font-size:13px}
+.hdd[hidden]{display:none}
+.hdd small{color:var(--mute)}
 .banner{position:absolute;top:50px;left:50%;transform:translate(-50%,-12px);opacity:0;visibility:hidden;pointer-events:none;transition:opacity .18s,transform .18s,visibility .18s;z-index:5;display:flex;align-items:center;gap:12px;max-width:calc(100% - 24px);width:max-content;padding:8px 8px 8px 14px;background:var(--card);border:1px solid var(--line);border-left:4px solid var(--go);border-radius:10px;box-shadow:0 6px 24px rgba(0,0,0,.35)}
 .banner.show{opacity:1;visibility:visible;transform:translate(-50%,0);pointer-events:auto}
 .banner .t{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -68,12 +71,13 @@ iframe{flex:1;border:0;width:100%;background:#fff}
 <span class="path" id="path"></span>
 <a id="open" class="iconbtn" target="_blank" rel="noopener" title="単独で開く" aria-label="単独で開く" hidden><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 2.5h4v4M13.5 2.5 7.5 8.5M12 9.5v3a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1H6.5"/></svg></a>
 </div>
+<div class="hdd" id="hdd" role="status" hidden><b>外付けHDDがつながっていません</b><small>音声・動画の一部は再生できません。つなぐと、この帯は消えます。</small></div>
 <div class="banner" id="banner" role="status" aria-live="polite"><div class="t"><small>新しい図解</small><span id="arrivalName"></span></div><button class="go" id="arrivalJump" type="button">見る</button><button class="x" id="arrivalClose" type="button" aria-label="閉じる">×</button></div>
 <iframe id="frame" title="選んだ図解"></iframe>
 </div>
 </div>
 <script type="module">
-import { detectArrival, entryKey, formatAgo, formatTime, groupEntries, hashFor, isUpdated, keyFromHash, latestEntry, routeFor, shortId, stepKey } from '/__viewer/model.js';
+import { detectArrival, entryKey, formatAgo, formatTime, groupEntries, hashFor, isExternalMediaDisconnected, isUpdated, keyFromHash, latestEntry, routeFor, shortId, stepKey } from '/__viewer/model.js';
 
 const $ = (id) => document.getElementById(id);
 const STORAGE_KEY = 'illustrate.viewer';
@@ -275,7 +279,19 @@ async function refresh() {
   return true;
 }
 
+// 外付けHDDがつながっていないとき、上部に帯を出す。応答が読めないときは、今の表示のまま
+async function refreshExternalMedia() {
+  try {
+    const response = await fetch('/__external-media.json', { cache: 'no-store' });
+    if (!response.ok) return;
+    $('hdd').hidden = !isExternalMediaDisconnected(await response.json());
+  } catch {
+    /* 読めなければそのまま */
+  }
+}
+
 async function poll() {
+  refreshExternalMedia();
   if (!(await refresh())) return;
   // 見ている図が書き直されたときは、知らせずに、その場で最新にする
   if (current) {
@@ -402,6 +418,7 @@ document.addEventListener('keydown', (event) => {
 
 applySettings();
 await refresh();
+refreshExternalMedia();
 seenMtime = latestEntry(entries)?.mtime ?? 0;
 // 初めて使うときは、その時点で一覧にあるものをすべて「見た」ことにする（大量にドットが付かないように）
 if (settings.baseline === null) {

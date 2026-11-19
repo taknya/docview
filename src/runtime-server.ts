@@ -3,10 +3,18 @@
 
 import { createReadStream, readFileSync, statSync } from 'node:fs';
 import http from 'node:http';
+import { pipeline } from 'node:stream';
 
 import { createIllustrationIndex } from './index-scan.ts';
 import { createIssueTitles, linearTitleSource } from './issue-titles.ts';
-import { resolveServedFile, servedFileFromRequestUrl } from './path-policy.ts';
+import {
+  type DataRoots,
+  dataFileFromRequestUrl,
+  dataMountsConnected,
+  resolveDataFile,
+  resolveServedFile,
+  servedFileFromRequestUrl,
+} from './path-policy.ts';
 
 interface RuntimeConfig {
   schemaVersion: number;
@@ -15,8 +23,11 @@ interface RuntimeConfig {
   port: number;
   engineeringRoot: string;
   healthPath: string;
+  /** 外付けHDDの置き場（`/data/<置き場>/…`）の入口。installがLocal Stateから渡す */
+  dataRoots?: DataRoots;
 }
 
+const EXTERNAL_MEDIA_PATH = '/__external-media.json';
 const SERVICE_ID = 'sapilio.illustrate';
 const config = JSON.parse(process.env.ILLUSTRATE_CONFIG ?? '{}') as RuntimeConfig;
 const sourceTreeSha = process.env.ILLUSTRATE_SOURCE_TREE_SHA;
@@ -69,6 +80,7 @@ const VIEWER_ASSETS: Record<string, { body: Buffer; type: string }> = {
     type: 'text/javascript; charset=utf-8',
   },
 };
+const dataRoots: DataRoots = config.dataRoots ?? {};
 const illustrations = createIllustrationIndex({ engineeringRoot: config.engineeringRoot });
 // issueのタイトルはLinearから裏で取る。取れる手段が無いときは、番号だけで動く
 const titleSource = linearTitleSource(process.env);
@@ -170,38 +182,80 @@ const server = http.createServer((request, response) => {
     return;
   }
 
-  const requested = servedFileFromRequestUrl(request.url);
-  if (!requested) {
-    notFound(response);
+  if (pathname === EXTERNAL_MEDIA_PATH) {
+    response.writeHead(200, {
+      'content-type': 'application/json; charset=utf-8',
+      'cache-control': 'no-store',
+    });
+    const body = JSON.stringify({ externalMedia: { connected: dataMountsConnected(dataRoots) } });
+    response.end(request.method === 'HEAD' ? undefined : body);
     return;
   }
+
   try {
-    const file = resolveServedFile({ engineeringRoot: config.engineeringRoot, ...requested });
-    const stats = statSync(file.absolutePath);
-    let range: { start: number; end: number } | null;
-    try {
-      range = requestedRange(request.headers.range, stats.size);
-    } catch {
-      response.writeHead(416, { 'content-range': `bytes */${stats.size}` });
-      response.end();
+    const dataRequest = dataFileFromRequestUrl(request.url);
+    if (dataRequest) {
+      sendFile(request, response, resolveDataFile({ dataRoots, ...dataRequest }));
       return;
     }
-    const start = range?.start ?? 0;
-    const end = range?.end ?? stats.size - 1;
-    response.writeHead(range ? 206 : 200, {
-      'content-type': MIME_TYPES[file.extension],
-      'content-length': Math.max(0, end - start + 1),
-      'accept-ranges': 'bytes',
-      ...(range ? { 'content-range': `bytes ${start}-${end}/${stats.size}` } : {}),
-      'cache-control': 'no-store',
-      'x-content-type-options': 'nosniff',
-    });
-    if (request.method === 'HEAD' || stats.size === 0) response.end();
-    else createReadStream(file.absolutePath, { start, end }).pipe(response);
+    const requested = servedFileFromRequestUrl(request.url);
+    if (!requested) {
+      notFound(response);
+      return;
+    }
+    sendFile(
+      request,
+      response,
+      resolveServedFile({ engineeringRoot: config.engineeringRoot, ...requested }),
+    );
   } catch {
-    notFound(response);
+    if (!response.headersSent) notFound(response);
+    else response.destroy();
   }
 });
+
+// 読み取りの失敗（ETIMEDOUT・ENOENTなど）で落ちない。応答の前なら404、始めた後なら接続を閉じる
+function sendFile(
+  request: http.IncomingMessage,
+  response: http.ServerResponse,
+  file: { absolutePath: string; extension: string },
+): void {
+  const stats = statSync(file.absolutePath);
+  let range: { start: number; end: number } | null;
+  try {
+    range = requestedRange(request.headers.range, stats.size);
+  } catch {
+    response.writeHead(416, { 'content-range': `bytes */${stats.size}` });
+    response.end();
+    return;
+  }
+  const start = range?.start ?? 0;
+  const end = range?.end ?? stats.size - 1;
+  const headers = {
+    'content-type': MIME_TYPES[file.extension],
+    'content-length': Math.max(0, end - start + 1),
+    'accept-ranges': 'bytes',
+    ...(range ? { 'content-range': `bytes ${start}-${end}/${stats.size}` } : {}),
+    'cache-control': 'no-store',
+    'x-content-type-options': 'nosniff',
+  };
+  if (request.method === 'HEAD' || stats.size === 0) {
+    response.writeHead(range ? 206 : 200, headers);
+    response.end();
+    return;
+  }
+  const stream = createReadStream(file.absolutePath, { start, end });
+  stream.once('error', () => {
+    if (!response.headersSent) notFound(response);
+    else response.destroy();
+  });
+  // 開けてから応答を始める。開けなければ404にできる
+  stream.once('open', () => {
+    response.writeHead(range ? 206 : 200, headers);
+    // 途中の失敗・client切断で、双方を閉じる（errorは受けるので、processは落ちない）
+    pipeline(stream, response, () => {});
+  });
+}
 
 function shutdown(): void {
   server.close(() => process.exit(0));

@@ -117,3 +117,8 @@ export function formatAgo(mtime, now = Date.now()) {
 export function isUpdated(entry, seen, baseline) {
   return entry.mtime > (seen[entryKey(entry)] ?? baseline);
 }
+
+/** `/__external-media.json`の応答から、外付けHDDが外れているか。外れていると確かに言えるときだけtrue（読めない応答では出さない） */
+export function isExternalMediaDisconnected(payload) {
+  return payload?.externalMedia?.connected === false;
+}

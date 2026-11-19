@@ -1,4 +1,4 @@
-// Illustrate：共有ドライブのEngineering以下のHTMLを配信する、machineに1つの常駐service。
+// Illustrate：共有ドライブのEngineering以下のHTMLと、外付けHDDの制作data（`/data/pipeline/…`・`/data/shorts/…`の音声・動画・画像）を配信する、machineに1つの常駐service。
 // 設定（人の値）はLocal Stateの`config/services/illustrate.json`、runtime・processの記録は`state/services/illustrate/`に置く。
 // 外部公開のtunnel（ngrok）の設定は、設定の`tunnel`に持つ。
 
@@ -31,7 +31,12 @@ import {
   withDirectoryLock,
   writeJsonAtomic,
 } from '@sapilio/dev';
-import { resolveServedFile, routeForServedFile } from './path-policy.ts';
+import {
+  DATA_MOUNTS,
+  type DataRoots,
+  resolveServedFile,
+  routeForServedFile,
+} from './path-policy.ts';
 import { hashFor } from './viewer-model.js';
 
 const ILLUSTRATE_ID = 'sapilio.illustrate';
@@ -63,6 +68,8 @@ interface IllustratePaths {
   tunnelLock: string;
   tunnelLog: string;
   trafficPolicy: string;
+  /** 外付けHDDの制作dataの入口（Local Stateの`data/pipeline`・`data/shorts`）。設定には持たず、起動のたびにLocal Stateから渡す */
+  dataRoots: DataRoots;
 }
 
 export interface IllustrateConfig {
@@ -117,6 +124,9 @@ export function illustratePaths(localState: LocalState): IllustratePaths {
     tunnelLock: path.join(root, '.tunnel.lock'),
     tunnelLog: path.join(root, 'ngrok.log'),
     trafficPolicy: path.join(root, 'traffic-policy.json'),
+    dataRoots: Object.fromEntries(
+      DATA_MOUNTS.map((mount) => [mount, localState.dataDirectory(mount)]),
+    ),
   };
 }
 
@@ -434,7 +444,12 @@ function spawnRuntime({
       detached,
       env: {
         ...process.env,
-        ILLUSTRATE_CONFIG: JSON.stringify({ ...config, tunnel: undefined, port }),
+        ILLUSTRATE_CONFIG: JSON.stringify({
+          ...config,
+          tunnel: undefined,
+          port,
+          dataRoots: paths.dataRoots,
+        }),
         ILLUSTRATE_SOURCE_TREE_SHA: runtime.sourceTreeSha,
         ILLUSTRATE_SECRET_RUN: secretRunPath(),
       },
