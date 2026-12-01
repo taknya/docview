@@ -27,7 +27,6 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 .kick{font-size:12px;font-weight:700;letter-spacing:.06em;color:var(--warn);display:flex;gap:10px;align-items:center;flex-wrap:wrap;overflow-wrap:anywhere}
 .kick .wait{background:var(--warnbg);color:var(--warn);border-radius:999px;padding:1px 10px;letter-spacing:0;font-weight:600}
 h2.q{font-size:30px;line-height:1.25;letter-spacing:-.025em;font-weight:750;margin:8px 0 6px;max-width:30em;overflow-wrap:anywhere}
-.ctx{color:var(--ink2);max-width:62ch;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .opts{display:grid;gap:14px;margin-top:22px}.c1{grid-template-columns:minmax(0,1fr)}.c2{grid-template-columns:repeat(2,minmax(0,1fr))}.c3{grid-template-columns:repeat(3,minmax(0,1fr))}.c4{grid-template-columns:repeat(4,minmax(0,1fr))}
 .opt{position:relative;text-align:left;background:var(--surface);border:1.5px solid var(--line);border-radius:var(--r);padding:12px;display:flex;flex-direction:column;gap:10px;transition:border-color .12s,box-shadow .12s;min-width:0}
 .opt:hover:not(:disabled){border-color:var(--ink3)}.opt.sel{border-color:var(--ink);box-shadow:0 0 0 1px var(--ink)}.opt:disabled{cursor:default}
@@ -52,14 +51,8 @@ h2.q{font-size:30px;line-height:1.25;letter-spacing:-.025em;font-weight:750;marg
 .empty{text-align:center;padding:80px 16px;color:var(--ink3)}.empty b{display:block;font-size:20px;color:var(--ink);margin-bottom:4px}
 .nil{color:var(--ink3)}
 .foot{margin-top:28px;font-size:12px;color:var(--ink3)}
-.drawer{position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:20;display:flex;justify-content:flex-end}
-.dp{width:min(640px,100%);background:var(--surface);height:100%;overflow:auto;padding:22px 24px 60px;border-left:1px solid var(--line2)}
-.dp h2{font-size:21px;margin:8px 0 12px;letter-spacing:-.01em;line-height:1.3;overflow-wrap:anywhere}.dp h4{margin:20px 0 6px;font-size:11.5px;color:var(--ink3);letter-spacing:.06em}
-.dp table{border-collapse:collapse;width:100%;font-size:14px}.dp th,.dp td{border-bottom:1px solid var(--line);padding:7px 8px;text-align:left;vertical-align:top;overflow-wrap:anywhere}.dp th{color:var(--ink3);font-weight:700;width:84px}
-.dp ul{margin:4px 0;padding-left:20px}.dp p,.dp li{overflow-wrap:anywhere}.dp .hist{font-size:13px;color:var(--ink2)}
+.dt{margin-top:16px;display:grid;gap:14px;max-width:62ch}.dt h4{font-size:11.5px;color:var(--ink3);letter-spacing:.06em;margin:0 0 4px}.dt p{color:var(--ink2);overflow-wrap:anywhere;font-size:14px}
 .lnk{display:inline-block;border:1px solid var(--line2);border-radius:999px;padding:2px 12px;margin:2px 4px 2px 0;font-size:13px;color:var(--ink);text-decoration:none;overflow-wrap:anywhere;max-width:100%}.lnk:hover{border-color:var(--ink)}
-.x{float:right;border:1px solid var(--line2);background:var(--surface);border-radius:8px;width:32px;height:32px;font-size:18px}
-.dp .urg{font-size:12px;font-weight:600;border-radius:999px;padding:0 10px;background:var(--warnbg);color:var(--warn)}
 @media(max-width:860px){
 .app{grid-template-columns:minmax(0,1fr)}
 .rail{display:none;position:fixed;inset:0;z-index:15;border-right:0}.lopen .rail{display:flex}
@@ -92,7 +85,6 @@ h2.q{font-size:30px;line-height:1.25;letter-spacing:-.025em;font-weight:750;marg
 .note ul{list-style:none;padding:0;margin:4px 0 0}.note li button{display:block;width:100%;text-align:left;padding:6px 6px;border-radius:8px}.note li button:hover{background:var(--bg)}
 .note li b{display:block;font-size:13px;line-height:1.4;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.note li em{display:block;font-style:normal;font-size:12.5px;color:var(--warn);font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 </style></head><body><div class="app" id="app"></div><aside class="note" id="note" role="status" hidden></aside>
-<div class="drawer" id="drawer" hidden></div>
 <script type="module">
 // Agent Cockpit：固定のアプリ。誰も書き換えない。中身は decisions/*.json（botが1件ずつ置く）を読んで描く。
 // 一覧（manifest）を短い間隔で見て、変わったら読み直す。検証は /__cockpit/model.js（足りない項目は出さない）。
@@ -189,14 +181,14 @@ async function check(){
     syncSeen();notifyScan();if(updSig()!==S.lastUpd)draw();
   }catch(e){const was=S.offline;S.offline=true;if(!was||!S.loaded)draw()}
 }
-const idle=()=>!Object.keys(S.sel).some(id=>{const c=S.cards.find(x=>x.id===id);return c&&!isDone(c)})&&!S.panel&&$('#drawer').hidden;
+const idle=()=>!Object.keys(S.sel).some(id=>{const c=S.cards.find(x=>x.id===id);return c&&!isDone(c)})&&!S.panel;
 async function applyPending(){if(!S.pending)return;await loadAll(S.pending);draw()}
 
 // ---- 描画 ----
-function opt(c,o,k,sel,bin,max){
+function opt(c,o,k,sel,bin){
   const lock=isDone(c),rec=c.recommend?.option===o.n,r=o.risk?RISK[o.risk]:null;
-  const bar=!bin&&(o.effort!==undefined&&max>0||r);
-  const met=bar?`<div class="met">${o.effort!==undefined&&max>0?`<span>工数</span><div class="bar"><i style="width:${Math.max(4,o.effort/max*100)}%"></i></div><b>${esc(o.effort)}人日</b>`:''}${r?`<span>リスク</span><div class="bar"><i style="width:${r[1]*33}%"></i></div><b>${r[0]}</b>`:''}</div>`:'';
+  const bar=!bin&&r;
+  const met=bar?`<div class="met">${r?`<span>リスク</span><div class="bar"><i style="width:${r[1]*33}%"></i></div><b>${r[0]}</b>`:''}</div>`:'';
   const pc=(o.pros.length||o.cons.length)?`<div class="pc">${o.pros.map(t=>`<div>${ic.pl}<span>${esc(t)}</span></div>`).join('')}${o.cons.map(t=>`<div>${ic.mi}<span>${esc(t)}</span></div>`).join('')}</div>`:'';
   const img=!bin&&o.image?`<div class="img"><img src="${esc(o.image.url)}" alt="${esc(o.name)}" loading="lazy"></div>`:'';
   return `<button class="opt ${rec?'rec':''} ${sel===k?'sel':''}" data-k="${k}" ${lock?'disabled':''}>${rec?'<span class="rectag">推奨</span>':''}${img}<div class="nm"><span>${esc(o.name)}</span><span class="chk">${ic.chk}</span></div>${o.desc?`<div class="od">${esc(o.desc)}</div>`:''}${met}${pc}</button>`}
@@ -221,19 +213,24 @@ function rail(){
 function cmdBar(c){
   const k=S.sel[c.id];
   if(isDone(c)){const dk=doneK(c);return `<div class="cp"><span>チャットへ：</span><code>${esc(copyText(c,dk))}</code><button id="cpb">コピー</button></div><div class="cmd"><div class="done"><span class="ic">${ic.chk}</span><span class="st"><b>決めました：</b>${esc(c.options[dk].name)}</span></div><span class="acts"><button class="btn g" id="undo">取り消す</button><button class="btn p" id="next">次の件へ<span class="k">→</span></button></span></div>`}
-  return `<div class="cmd"><span class="st">${k===undefined?'案を選んでください':`<b>${esc(c.options[k].name)}</b> を選択中`}</span><button class="btn g" id="det">詳細</button><button class="btn p" id="ok" ${k===undefined?'disabled':''}>この案で決める<span class="k">⌘↵</span></button></div>`}
+  return `<div class="cmd"><span class="st">${k===undefined?'案を選んでください':`<b>${esc(c.options[k].name)}</b> を選択中`}</span><button class="btn p" id="ok" ${k===undefined?'disabled':''}>この案で決める<span class="k">⌘↵</span></button></div>`}
+function detailBlock(c){
+  const parts=[c.ifUndecided?`<div><h4>決めないと</h4><p>${esc(c.ifUndecided)}</p></div>`:'',
+    c.context.length?`<div><h4>状況</h4><p>${c.context.map(esc).join('<br>')}</p></div>`:'',
+    c.links.length?`<div><h4>資料</h4>${c.links.map(lnk).join('')}</div>`:'',
+    c.issue&&c.issue.url?`<div><h4>issue</h4>${lnk({label:'Linear '+c.issue.no,href:c.issue.url})}</div>`:''].filter(Boolean);
+  return parts.length?`<div class="dt">${parts.join('')}</div>`:''}
 function view(c){
   const list=order(),i=list.indexOf(c),sel=isDone(c)?doneK(c):S.sel[c.id];
-  const max=Math.max(0,...c.options.map(o=>o.effort??0));
-  const bin=c.options.length===2&&!c.options.some(o=>o.image||o.effort!==undefined);
+  const bin=c.options.length===2&&!c.options.some(o=>o.image);
   const rec=c.recommend&&c.recommend.why?c.options[c.recommend.option-1]:null;
   const wait=waitingLabel(c.since,Date.now());
   const upd=S.pending?`<div class="upd"><span>更新があります</span><button id="reload">反映する</button></div>`:(S.offline?`<div class="upd"><span>serverに接続できません（表示は最後に読んだ内容です）</span></div>`:'');
   return `<section class="main"><div class="top"><button class="lbtn" data-lopen="1">件名</button><div class="crumb"><b>${esc(c.owner)}</b>›<span>${esc(issueText(c))}</span></div><div class="pg"><span>${i+1} / ${list.length}</span><button data-nav="${(i+list.length-1)%list.length}" aria-label="前の件">‹</button><button data-nav="${(i+1)%list.length}" aria-label="次の件">›</button></div></div>${upd}
-<div class="body"><div class="kick">${esc(c.owner)}${c.issue?' › '+esc(c.issue.no):''}${wait?` <span class="wait">${wait}</span>`:''}${updateOf(c)?` <span class="wait">更新あり</span>`:''}</div><h2 class="q">${esc(c.ask)}</h2>${c.context.length?`<p class="ctx">${c.context.map(esc).join(' ')}</p>`:''}
-${seeBlock(c)}
-${bin?`<div class="bin">${c.options.map((o,k)=>opt(c,o,k,sel,true,max)).join('')}</div>`:`<div class="opts c${Math.min(c.options.length,4)}">${c.options.map((o,k)=>opt(c,o,k,sel,false,max)).join('')}</div>`}
+<div class="body"><div class="kick">${esc(c.owner)}${c.issue?' › '+esc(c.issue.no):''}${wait?` <span class="wait">${wait}</span>`:''}${updateOf(c)?` <span class="wait">更新あり</span>`:''}</div><h2 class="q">${esc(c.ask)}</h2>${seeBlock(c)}
+${bin?`<div class="bin">${c.options.map((o,k)=>opt(c,o,k,sel,true)).join('')}</div>`:`<div class="opts c${Math.min(c.options.length,4)}">${c.options.map((o,k)=>opt(c,o,k,sel,false)).join('')}</div>`}
 ${rec?`<div class="why"><b>推奨の理由</b><span>${esc(c.recommend.why)}</span></div>`:''}
+${detailBlock(c)}
 </div><div class="bar2">${cmdBar(c)}</div>${panelHtml(c)}</section>`}
 function draw(){
   const app=$('#app');syncTab();
@@ -258,31 +255,18 @@ function draw(){
   const na=$('#ntfask');if(na)na.onclick=()=>{try{const p=Notification.requestPermission();if(p&&p.then)p.then(()=>draw());else draw()}catch(e){}};
   const rl=$('#reload');if(rl)rl.onclick=applyPending;
   const cb=$('#cpb');if(cb)cb.onclick=()=>copy(copyText(c,doneK(c)),r=>{cb.textContent=r?'コピーしました':'コピーできません'});
-  const dt=$('#det');if(dt)dt.onclick=()=>detail(c)}
+}
 function go(i){const list=order();S.cur=list[i].id;markSeen(S.cur);S.panel=null;draw();const b=$('.body');if(b)b.scrollTop=0}
 function next(){const list=order(),i=list.findIndex(x=>x.id===S.cur);for(let n=1;n<=list.length;n++){const j=(i+n)%list.length;if(!isDone(list[j])){go(j);return}}go((i+1)%list.length)}
 function decide(c){const k=S.sel[c.id];if(k===undefined)return;S.done[c.id]={k,m:S.mtime[c.file]};save();delete S.sel[c.id];draw()}
-function detail(c){
-  const e=$('#drawer'),any=c.options.some(o=>o.cost||o.time||o.risk||o.effort!==undefined);e.hidden=false;
-  const row=(label,f)=>c.options.some(o=>f(o)!==undefined&&f(o)!=='')?`<tr><th>${label}</th>${c.options.map(o=>`<td>${esc(f(o)??'')}</td>`).join('')}</tr>`:'';
-  e.innerHTML=`<div class="dp"><button class="x" id="cl" aria-label="閉じる">×</button><div class="crumb"><b>${esc(c.owner)}</b><span>›</span><span>${esc(issueText(c))}</span><span>・item ${c.item}</span></div><h2>${esc(c.ask)}</h2>
-${c.since!==undefined?`<span class="urg">${esc(waitingLabel(c.since,Date.now()))}</span>`:''}
-${c.ifUndecided?`<h4>決めないと</h4><p>${esc(c.ifUndecided)}</p>`:''}
-${c.context.length?`<h4>状況</h4><p>${c.context.map(esc).join('<br>')}</p>`:''}
-${any?`<h4>比較</h4><table><tr><th></th>${c.options.map(o=>`<th>${o.n}</th>`).join('')}</tr>${row('費用',o=>o.cost)}${row('期間',o=>o.time)}${row('リスク',o=>o.risk?RISK[o.risk][0]:undefined)}${row('工数',o=>o.effort!==undefined?o.effort+'人日':undefined)}</table><p style="font-size:12.5px;color:var(--ink3);margin:6px 0 0">${c.options.map(o=>`${o.n}＝${esc(o.name)}${c.recommend?.option===o.n?'（推奨）':''}`).join('　')}</p>`:''}
-${c.links.length?`<h4>資料</h4>${c.links.map(lnk).join('')}`:''}
-${c.issue&&c.issue.url?`<h4>issue</h4>${lnk({label:'Linear '+c.issue.no,href:c.issue.url})}`:''}</div>`;
-  $('#cl').onclick=()=>e.hidden=true;e.onclick=ev=>{if(ev.target===e)e.hidden=true}}
 addEventListener('keydown',e=>{
   if(e.target.tagName==='INPUT'||e.altKey)return;
-  if(!$('#drawer').hidden){if(e.key==='Escape')$('#drawer').hidden=true;return}
   if(e.key==='Escape'&&S.panel){S.panel=null;draw();return}
   const c=curCard();if(!c)return;const dn=isDone(c),list=order();
   if(e.key==='Enter'&&(e.metaKey||e.ctrlKey)&&!dn){decide(c);e.preventDefault();return}
   if(e.metaKey||e.ctrlKey)return;
   if(['1','2','3','4'].includes(e.key)&&c.options[+e.key-1]&&!dn){S.sel[c.id]=+e.key-1;draw()}
   else if(e.key==='Enter'&&!dn&&S.sel[c.id]!==undefined&&e.target.tagName!=='BUTTON')decide(c);
-  else if(e.key==='d')detail(c);
   else if(e.key==='ArrowRight'){dn?next():go((list.indexOf(c)+1)%list.length)}
   else if(e.key==='ArrowLeft')go((list.indexOf(c)+list.length-1)%list.length)});
 draw();check();
