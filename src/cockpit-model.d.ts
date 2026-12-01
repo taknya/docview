@@ -48,6 +48,7 @@ export function resolveSource(source: unknown): Resolved | null;
 export function idFromFileName(fileName: string): string;
 export function parseDecision(source: string, fileName: string): ParseResult;
 export function signatureOf(manifest: Manifest | null | undefined): string;
+export function itemLabel(card: Pick<Card, 'owner' | 'item'>): string;
 export function groupByOwner(cards: Card[]): { owner: string; cards: Card[] }[];
 export function waitingLabel(since: number | undefined, now: number): string;
 export type AssetTimes = Record<string, number | null>;

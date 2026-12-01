@@ -214,9 +214,18 @@ export function signatureOf(manifest) {
     .join('|');
 }
 
+/**
+ * カードを指す表示：「bot名 #item番号」（例：sapilio-product #238）。item番号はbotごとに採番されるので、
+ * 同じ番号が別のbotにある（sapilio-sns #232 と sapilio-product #232）。カードの区別は、この組（bot×item）で行う。
+ * カードのid（decisions/のfile名＝<bot>-<item>）が同じ組を指す。
+ */
+export function itemLabel(card) {
+  return `${card.owner} #${card.item}`;
+}
+
 /** 決定待ちの長い順に並べ、持ち主（owner）ごとのまとまりにする。まとまりの順は、最も長く待つ件がある順 */
 export function groupByOwner(cards) {
-  const sorted = [...cards].sort((a, b) => (a.since ?? Infinity) - (b.since ?? Infinity) || a.item - b.item);
+  const sorted = [...cards].sort((a, b) => (a.since ?? Infinity) - (b.since ?? Infinity) || a.item - b.item || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const groups = [];
   for (const card of sorted) {
     let group = groups.find((g) => g.owner === card.owner);

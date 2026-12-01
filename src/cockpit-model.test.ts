@@ -9,6 +9,7 @@ import {
   compareSeen,
   contentFingerprint,
   groupByOwner,
+  itemLabel,
   parseDecision,
   planNotices,
   resolveSource,
@@ -190,6 +191,33 @@ test('決定待ちの長い順に並べ、ownerごとにまとめる', () => {
   assert.equal(waitingLabel(Date.parse('2026-12-03T01:00:00Z'), now), '今日から待ち');
   assert.equal(waitingLabel(Date.parse('2026-12-01T01:00:00Z'), now), '決定待ち 2日');
   assert.equal(waitingLabel(undefined, now), '');
+});
+
+test('カードの表示と区別は、bot名とitem番号の組（bot×item）で行う', () => {
+  const sns = parseDecision(
+    JSON.stringify({ ...valid(), item: 232, owner: 'sapilio-sns' }),
+    'sapilio-sns-232.json',
+  );
+  const product = parseDecision(
+    JSON.stringify({ ...valid(), item: 232, owner: 'sapilio-product' }),
+    'sapilio-product-232.json',
+  );
+  assert.ok(sns.ok && product.ok);
+  if (!sns.ok || !product.ok) return;
+  assert.equal(itemLabel(sns.card), 'sapilio-sns #232');
+  assert.equal(itemLabel(product.card), 'sapilio-product #232');
+  // item番号が同じでも、idも表示も別（idはfile名＝<bot>-<item>）
+  assert.notEqual(sns.card.id, product.card.id);
+  assert.notEqual(itemLabel(sns.card), itemLabel(product.card));
+  // 同じ番号のカードが別のbotに居ても、まとまりは重ならない（並びは、待ちの長さ→番号→idで決まる）
+  const groups = groupByOwner([sns.card, product.card]);
+  assert.deepEqual(
+    groups.map((g) => [g.owner, g.cards.map((c) => c.id)]),
+    [
+      ['sapilio-product', ['sapilio-product-232']],
+      ['sapilio-sns', ['sapilio-sns-232']],
+    ],
+  );
 });
 
 test('置き場の一覧は、JSONだけを名前順に返し、隠しfile・symlink・無い置き場を除く', (t) => {

@@ -2,8 +2,8 @@
 <link rel="icon" id="fav" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%20viewBox=%270%200%2032%2032%27%3E%3Crect%20width=%2732%27%20height=%2732%27%20rx=%277%27%20fill=%27%231f5fbf%27/%3E%3Cpath%20d=%27M6.5%2021a9.5%209.5%200%201%201%2019%200%27%20fill=%27none%27%20stroke=%27%23fff%27%20stroke-width=%272.6%27%20stroke-linecap=%27round%27/%3E%3Cpath%20d=%27M16%2021l5-7%27%20stroke=%27%23fff%27%20stroke-width=%272.6%27%20stroke-linecap=%27round%27/%3E%3Ccircle%20cx=%2716%27%20cy=%2721%27%20r=%272.4%27%20fill=%27%23fff%27/%3E%3C/svg%3E">
 <style>
 [hidden]{display:none!important}
-:root{--bg:#f7f7f5;--surface:#fff;--ink:#121212;--ink2:#54544e;--ink3:#8b8b84;--line:#e6e4df;--line2:#d6d4ce;--rec:#17794a;--recbg:#eef7f1;--warn:#a8510b;--warnbg:#fdf3e7;--danger:#b3261e;--r:14px;--sh:0 1px 2px rgba(18,18,18,.05),0 8px 24px -12px rgba(18,18,18,.18)}
-@media(prefers-color-scheme:dark){:root{--bg:#0e0e0d;--surface:#171716;--ink:#f3f3f0;--ink2:#b3b3ac;--ink3:#7f7f78;--line:#262624;--line2:#34342f;--rec:#58c488;--recbg:#12231a;--warn:#f0a458;--warnbg:#2a2012;--danger:#ff8a80;--sh:0 1px 2px rgba(0,0,0,.4),0 8px 24px -12px rgba(0,0,0,.6)}}
+:root{--bg:#f7f7f5;--surface:#fff;--ink:#121212;--ink2:#54544e;--ink3:#8b8b84;--line:#e6e4df;--line2:#d6d4ce;--rec:#17794a;--recbg:#eef7f1;--accent:#1f5fbf;--warn:#a8510b;--warnbg:#fdf3e7;--danger:#b3261e;--r:14px;--sh:0 1px 2px rgba(18,18,18,.05),0 8px 24px -12px rgba(18,18,18,.18)}
+@media(prefers-color-scheme:dark){:root{--bg:#0e0e0d;--surface:#171716;--ink:#f3f3f0;--ink2:#b3b3ac;--ink3:#7f7f78;--line:#262624;--line2:#34342f;--rec:#58c488;--recbg:#12231a;--accent:#7aa7ec;--warn:#f0a458;--warnbg:#2a2012;--danger:#ff8a80;--sh:0 1px 2px rgba(0,0,0,.4),0 8px 24px -12px rgba(0,0,0,.6)}}
 *{box-sizing:border-box;margin:0}html,body{height:100%}html{-webkit-text-size-adjust:100%}body{background:var(--bg);color:var(--ink);font:15px/1.6 -apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif;-webkit-font-smoothing:antialiased}
 button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 .app{height:100vh;height:100dvh;background:var(--bg);display:grid;grid-template-columns:320px minmax(0,1fr)}
@@ -15,8 +15,8 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 .list{overflow:auto;padding:0 8px 12px;flex:1}
 .row{display:grid;grid-template-columns:10px minmax(0,1fr);gap:10px;width:100%;text-align:left;padding:10px 12px;border-radius:10px;position:relative}.row:hover{background:var(--bg)}
 .row.on{background:var(--bg)}.row.on:before{content:"";position:absolute;left:-8px;top:10px;bottom:10px;width:3px;border-radius:2px;background:var(--ink)}
-.dot{width:8px;height:8px;border-radius:50%;margin-top:8px;background:var(--warn)}.dot.d{background:var(--danger)}.dot.ok{background:var(--line2)}
-.row .t{font-weight:600;font-size:14px;line-height:1.4;letter-spacing:-.005em;overflow-wrap:anywhere}.row .s{font-size:12.5px;color:var(--ink3);margin-top:2px;display:flex;gap:8px;min-width:0}.row .s span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.row.dn .t{color:var(--ink3);font-weight:500}
+.dot{width:8px;height:8px;border-radius:50%;margin-top:8px;background:var(--accent)}.dot.d{background:var(--danger)}.dot.ok{background:var(--line2)}
+.row .t{font-weight:600;font-size:14px;line-height:1.4;letter-spacing:-.005em;overflow-wrap:anywhere}.row .s{font-size:12.5px;color:var(--ink3);margin-top:2px;display:flex;gap:8px;min-width:0}.row .s .bi{flex:none;color:var(--ink2);font-weight:600}.row .s span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.row.dn .t{color:var(--ink3);font-weight:500}
 .s em{font-style:normal;color:var(--warn);font-weight:600;flex:none}
 .main{display:flex;flex-direction:column;min-width:0;min-height:0;position:relative}
 .top{display:flex;align-items:center;gap:12px;padding:14px 32px;border-bottom:1px solid var(--line)}
@@ -88,7 +88,7 @@ h2.q{font-size:30px;line-height:1.25;letter-spacing:-.025em;font-weight:750;marg
 <script type="module">
 // Agent Cockpit：固定のアプリ。誰も書き換えない。中身は decisions/*.json（botが1件ずつ置く）を読んで描く。
 // 一覧（manifest）を短い間隔で見て、変わったら読み直す。検証は /__cockpit/model.js（足りない項目は出さない）。
-import {COCKPIT_BASE,compareSeen,groupByOwner,parseDecision,planNotices,seenSnapshot,signatureOf,tabIconHref,tabTitle,waitingLabel} from '/__cockpit/model.js';
+import {COCKPIT_BASE,compareSeen,groupByOwner,itemLabel,parseDecision,planNotices,seenSnapshot,signatureOf,tabIconHref,tabTitle,waitingLabel} from '/__cockpit/model.js';
 const POLL_MS=3000;
 const esc=t=>String(t??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const $=s=>document.querySelector(s);
@@ -136,7 +136,7 @@ function drawNote(){
   const e=$('#note'),list=updates();
   if(!list.length||S.noteOff===updSig()){e.hidden=true;e.innerHTML='';return}
   e.hidden=false;
-  e.innerHTML=`<div class="nt"><span>更新があります（${list.length}件）</span><button class="nx" aria-label="知らせを閉じる" data-nclose="1">×</button></div><ul>${list.map(({c,u})=>`<li><button data-note="${esc(c.id)}"><b>${esc(c.issue?c.issue.no:'item '+c.item)}　${esc(c.ask)}</b><em>${esc(whatChanged(c,u))}</em></button></li>`).join('')}</ul>`;
+  e.innerHTML=`<div class="nt"><span>更新があります（${list.length}件）</span><button class="nx" aria-label="知らせを閉じる" data-nclose="1">×</button></div><ul>${list.map(({c,u})=>`<li><button data-note="${esc(c.id)}"><b>${esc(itemLabel(c))}${c.issue?' '+esc(c.issue.no):''}　${esc(c.ask)}</b><em>${esc(whatChanged(c,u))}</em></button></li>`).join('')}</ul>`;
   e.querySelector('[data-nclose]').onclick=()=>{S.noteOff=updSig();drawNote()};
   e.querySelectorAll('[data-note]').forEach(b=>b.onclick=()=>{S.cur=b.dataset.note;S.panel=null;markSeen(S.cur);draw();const bb=$('.body');if(bb)bb.scrollTop=0})}
 const save=()=>{try{localStorage.setItem(DONE_KEY,JSON.stringify(S.done))}catch(e){}};
@@ -146,9 +146,9 @@ const doneK=c=>S.done[c.id].k;
 const fmt=t=>{const x=new Date(t);return `${x.getMonth()+1}/${x.getDate()} ${String(x.getHours()).padStart(2,'0')}:${String(x.getMinutes()).padStart(2,'0')}`};
 const lnk=l=>`<a class="lnk" href="${esc(l.href)}" target="_blank" rel="noopener noreferrer">${esc(l.label)} ↗</a>`;
 const order=()=>groupByOwner(S.cards).flatMap(g=>g.cards);
-const issueText=c=>c.issue?c.issue.no+(c.issue.title?' '+c.issue.title:''):`item ${c.item}`;
+const issueText=c=>c.issue?c.issue.no+(c.issue.title?' '+c.issue.title:''):'issueなし';
 const curCard=()=>S.cards.find(c=>c.id===S.cur);
-const copyText=(c,k)=>`${c.item} は ${c.options[k].name} で`;
+const copyText=(c,k)=>`${itemLabel(c)} は ${c.options[k].name} で`;
 function copy(text,done){const ok=()=>done&&done(true);function fb(){const a=document.createElement('textarea');a.value=text;a.style.position='fixed';a.style.opacity=0;document.body.appendChild(a);a.select();let r=false;try{r=document.execCommand('copy')}catch(e){}a.remove();done&&done(r)}if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(text).then(ok,fb)}else fb()}
 const ic={chk:'<svg width="12" height="12" viewBox="0 0 12 12"><path d="M2.5 6.2l2.4 2.4 4.6-5" fill="none" stroke="var(--bg)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',pl:'<svg width="12" height="12" viewBox="0 0 12 12"><path d="M6 2v8M2 6h8" stroke="var(--rec)" stroke-width="1.8" stroke-linecap="round"/></svg>',mi:'<svg width="12" height="12" viewBox="0 0 12 12"><path d="M2 6h8" stroke="var(--warn)" stroke-width="1.8" stroke-linecap="round"/></svg>'};
 const RISK={low:['低',1],mid:['中',2],high:['高',3]};
@@ -209,7 +209,7 @@ function rail(){
   return `<aside class="rail"><div class="brand"><i><svg width="16" height="16" viewBox="0 0 32 32"><path d="M7 21a9 9 0 0 1 18 0" fill="none" stroke="#fff" stroke-width="3.4" stroke-linecap="round"/><circle cx="16" cy="21" r="2.8" fill="#fff"/><path d="M16 21l5-7" stroke="#fff" stroke-width="3.4" stroke-linecap="round"/></svg></i><b>Agent Cockpit</b><small>${S.checkedAt?fmt(S.checkedAt):''}</small></div>
 <button class="rclose" data-lclose="1">閉じる</button>
 <div class="sum"><b>${pend}件</b><span>決めること ・ 約${pend}分</span></div>
-<div class="list">${groups.map(g=>`<div class="grp"><span>${esc(g.owner)}</span><span>${g.cards.filter(c=>!isDone(c)).length}</span></div>`+g.cards.map(c=>`<button class="row ${c.id===S.cur?'on':''} ${isDone(c)?'dn':''}" data-id="${esc(c.id)}"><span class="dot ${isDone(c)?'ok':''}"></span><span style="min-width:0"><div class="t">${esc(c.ask)}</div><div class="s"><span>${esc(issueText(c))}</span>${updateOf(c)?'<em>更新あり</em>':''}${isDone(c)?'<em style="color:var(--ink3)">✓ 決定済</em>':''}</div></span></button>`).join('')).join('')}</div>${badHtml}${notifyBlock()}<p class="foot" style="padding:10px 20px 16px;margin:0">※決めた内容は、まだ書き戻されません</p></aside>`}
+<div class="list">${groups.map(g=>`<div class="grp"><span>${esc(g.owner)}</span><span>${g.cards.filter(c=>!isDone(c)).length}</span></div>`+g.cards.map(c=>`<button class="row ${c.id===S.cur?'on':''} ${isDone(c)?'dn':''}" data-id="${esc(c.id)}"><span class="dot ${isDone(c)?'ok':''}"></span><span style="min-width:0"><div class="t">${esc(c.ask)}</div><div class="s"><span class="bi">${esc(itemLabel(c))}</span><span>${esc(issueText(c))}</span>${updateOf(c)?'<em>更新あり</em>':''}${isDone(c)?'<em style="color:var(--ink3)">✓ 決定済</em>':''}</div></span></button>`).join('')).join('')}</div>${badHtml}${notifyBlock()}<p class="foot" style="padding:10px 20px 16px;margin:0">※決めた内容は、まだ書き戻されません</p></aside>`}
 function cmdBar(c){
   const k=S.sel[c.id];
   if(isDone(c)){const dk=doneK(c);return `<div class="cp"><span>チャットへ：</span><code>${esc(copyText(c,dk))}</code><button id="cpb">コピー</button></div><div class="cmd"><div class="done"><span class="ic">${ic.chk}</span><span class="st"><b>決めました：</b>${esc(c.options[dk].name)}</span></div><span class="acts"><button class="btn g" id="undo">取り消す</button><button class="btn p" id="next">次の件へ<span class="k">→</span></button></span></div>`}
@@ -226,8 +226,8 @@ function view(c){
   const rec=c.recommend&&c.recommend.why?c.options[c.recommend.option-1]:null;
   const wait=waitingLabel(c.since,Date.now());
   const upd=S.pending?`<div class="upd"><span>更新があります</span><button id="reload">反映する</button></div>`:(S.offline?`<div class="upd"><span>serverに接続できません（表示は最後に読んだ内容です）</span></div>`:'');
-  return `<section class="main"><div class="top"><button class="lbtn" data-lopen="1">件名</button><div class="crumb"><b>${esc(c.owner)}</b>›<span>${esc(issueText(c))}</span></div><div class="pg"><span>${i+1} / ${list.length}</span><button data-nav="${(i+list.length-1)%list.length}" aria-label="前の件">‹</button><button data-nav="${(i+1)%list.length}" aria-label="次の件">›</button></div></div>${upd}
-<div class="body"><div class="kick">${esc(c.owner)}${c.issue?' › '+esc(c.issue.no):''}${wait?` <span class="wait">${wait}</span>`:''}${updateOf(c)?` <span class="wait">更新あり</span>`:''}</div><h2 class="q">${esc(c.ask)}</h2>${seeBlock(c)}
+  return `<section class="main"><div class="top"><button class="lbtn" data-lopen="1">件名</button><div class="crumb"><b>${esc(itemLabel(c))}</b>›<span>${esc(issueText(c))}</span></div><div class="pg"><span>${i+1} / ${list.length}</span><button data-nav="${(i+list.length-1)%list.length}" aria-label="前の件">‹</button><button data-nav="${(i+1)%list.length}" aria-label="次の件">›</button></div></div>${upd}
+<div class="body"><div class="kick">${esc(itemLabel(c))}${c.issue?' › '+esc(c.issue.no):''}${wait?` <span class="wait">${wait}</span>`:''}${updateOf(c)?` <span class="wait">更新あり</span>`:''}</div><h2 class="q">${esc(c.ask)}</h2>${seeBlock(c)}
 ${bin?`<div class="bin">${c.options.map((o,k)=>opt(c,o,k,sel,true)).join('')}</div>`:`<div class="opts c${Math.min(c.options.length,4)}">${c.options.map((o,k)=>opt(c,o,k,sel,false)).join('')}</div>`}
 ${rec?`<div class="why"><b>推奨の理由</b><span>${esc(c.recommend.why)}</span></div>`:''}
 ${detailBlock(c)}
