@@ -1,4 +1,4 @@
-// 判断のコックピット（Linear project P-SOL-15「Decisions」）の生成。
+// コックピット（判断の道具。Linear project P-SOL-15「Decisions」）の生成。
 //
 // 正本はOrcaのitem（`orca bot item list/show`）。「Needs you」のitemの問い・選択肢・推奨・資料リンクを読み、
 // 案件のまとまり（itemの持ち主bot→案件issue→決定）は、itemのissue番号（SOL-N）とLinear issueの標題で決める。
@@ -18,7 +18,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, '../../..');
 const LINEAR_API_URL = 'https://api.linear.app/graphql';
 const NIL = '未記入';
-const VIEWER_HOSTS = new Set(['localhost:41783', 'viewer.example.com']);
+const VIEWER_HOSTS = new Set(['localhost:41783', '127.0.0.1:41783', 'viewer.example.com']);
 const NO_OWNER = '持ち主不明';
 
 // ---- 型（itemのJSONのうち、使う所だけ） ----
@@ -234,8 +234,46 @@ export function parseDecisionBlock(text: string): DecisionBlock | null {
 export interface DocLink {
   label: string;
   href: string;
-  /** viewer内のページ（同じタブで開く）か、外部か */
+  /** viewer内のページか、外部か */
   viewer: boolean;
+  /** viewerのページなら`SOL-N/ファイル`。題を、共有ドライブのHTMLの<title>から付けるために持つ */
+  path?: string;
+}
+
+/** `SOL-2208/a.html`を、共有ドライブ上の（識別子, 識別子からの相対path）に分ける */
+export function splitViewerPath(viewerPath: string): { id: string; file: string } | null {
+  const m = /^((?:P-)?SOL-\d+)\/(.+?)(?:[?#].*)?$/.exec(viewerPath);
+  return m ? { id: m[1] as string, file: m[2] as string } : null;
+}
+
+/** HTMLの<title>。無ければundefined */
+export function htmlTitle(html: string): string | undefined {
+  const m = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html);
+  const text = m?.[1]
+    ?.replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/\s+/g, ' ')
+    .trim();
+  return text || undefined;
+}
+
+export type TitleOf = (viewerPath: string) => string | undefined;
+
+/**
+ * 資料リンクの表示名。URLの文字列は出さない。
+ * 優先：書式の表示名 → リンク先HTMLの<title> → 「SOL-N の資料」。PRは「PR #N」、外部は「外部ページ（host）」
+ */
+export function linkTitle(link: DocLink, named: string | undefined, titleOf: TitleOf): string {
+  if (named) return named;
+  if (link.path) {
+    return (
+      titleOf(link.path) ?? `${splitViewerPath(link.path)?.id ?? link.path.split('/')[0]} の資料`
+    );
+  }
+  return link.label;
 }
 
 export function linkFromUrl(url: string): DocLink | null {
@@ -251,6 +289,7 @@ export function linkFromUrl(url: string): DocLink | null {
       label: parsed.hash.slice(1).replace(/#.*$/, ''),
       href: `/${parsed.hash}`,
       viewer: true,
+      path: parsed.hash.slice(1).replace(/#.*$/, ''),
     };
   }
   const pr = /^\/([^/]+\/[^/]+)\/pull\/(\d+)/.exec(parsed.pathname);
@@ -258,7 +297,7 @@ export function linkFromUrl(url: string): DocLink | null {
     return { label: `PR #${pr[2]}`, href: cleaned, viewer: false };
   }
   return {
-    label: `${parsed.host}${parsed.pathname}`.replace(/\/$/, ''),
+    label: `外部ページ（${parsed.host}）`,
     href: cleaned,
     viewer: false,
   };
@@ -370,6 +409,7 @@ export function buildCockpit(
   now: number,
   linearOk: boolean,
   warn: (message: string) => void = (message) => process.stderr.write(`${message}\n`),
+  titleOf: TitleOf = () => undefined,
 ): CockpitData {
   // いちばん上は、itemの持ち主（bot）。その下が案件（issue）
   const projects = new Map<string, CockpitData['projects'][number]>();
@@ -403,18 +443,22 @@ export function buildCockpit(
     const since = waitingSince(events);
     const days = since === null ? null : Math.floor((now - since) / 86_400_000);
     const missing = new Set<string>();
-    const links = block?.links.length
+    const raw: { link: DocLink; named?: string }[] = block?.links.length
       ? [
           ...block.links.map((l) => ({
-            label: l.label || (linkFromUrl(l.href)?.label ?? l.href),
-            href: linkFromUrl(l.href)?.href ?? l.href,
-            viewer: linkFromUrl(l.href)?.viewer ?? false,
+            link: linkFromUrl(l.href) ?? { label: l.href, href: l.href, viewer: false },
+            named: l.label || undefined,
           })),
           ...(issue
-            ? [{ label: `Linear SOL-${issue.number}`, href: issue.url, viewer: false }]
+            ? [{ link: { label: `Linear SOL-${issue.number}`, href: issue.url, viewer: false } }]
             : []),
         ]
-      : collectLinks(item, events, issue);
+      : collectLinks(item, events, issue).map((link) => ({ link }));
+    const links = raw.map(({ link, named }) => ({
+      label: linkTitle(link, named, titleOf),
+      href: link.href,
+      viewer: link.viewer,
+    }));
     if (!block)
       for (const m of ['決めないと、どうなるか', '選択肢ごとの費用・期間・リスク', '推奨の理由'])
         missing.add(m);
@@ -602,7 +646,7 @@ async function loadLinear(
   }
 }
 
-async function outputDir(): Promise<string> {
+async function outputFile(): Promise<string> {
   const resolved = JSON.parse(
     await run(path.join(REPO, 'bin/illustrate'), [
       'resolve',
@@ -612,12 +656,41 @@ async function outputDir(): Promise<string> {
       'index.html',
     ]),
   ) as { absolutePath: string };
-  return path.dirname(resolved.absolutePath);
+  return resolved.absolutePath;
+}
+
+async function outputDir(): Promise<string> {
+  return path.dirname(await outputFile());
 }
 
 function arg(name: string): string | undefined {
   const i = process.argv.indexOf(`--${name}`);
   return i >= 0 ? process.argv[i + 1] : undefined;
+}
+
+/** 共有ドライブ上のHTMLの<title>を読む。Engineeringの場所は、P-SOL-15の置き場から割り出す */
+async function driveTitles(): Promise<TitleOf> {
+  const root = path.dirname(path.dirname(path.dirname(await outputFile())));
+  const cache = new Map<string, string | undefined>();
+  return (viewerPath) => {
+    const parts = splitViewerPath(viewerPath);
+    if (!parts) return undefined;
+    if (!cache.has(viewerPath)) {
+      const dir = path.join(root, parts.id.startsWith('P-') ? 'Projects' : 'Issues', parts.id);
+      const file = path.resolve(dir, decodeURIComponent(parts.file));
+      let title: string | undefined;
+      // 識別子のdirectoryの外は読まない
+      if (file.startsWith(`${dir}${path.sep}`)) {
+        try {
+          title = htmlTitle(readFileSync(file, 'utf8').slice(0, 16_384));
+        } catch {
+          title = undefined;
+        }
+      }
+      cache.set(viewerPath, title);
+    }
+    return cache.get(viewerPath);
+  };
 }
 
 async function main(): Promise<void> {
@@ -632,7 +705,7 @@ async function main(): Promise<void> {
     ),
   ];
   const { map, ok } = await loadLinear(numbers);
-  const data = buildCockpit(entries, map, Date.now(), ok);
+  const data = buildCockpit(entries, map, Date.now(), ok, undefined, await driveTitles());
   const dir = arg('out') ?? (await outputDir());
   mkdirSync(dir, { recursive: true });
   const template = readFileSync(path.join(HERE, 'decisions-cockpit.html'), 'utf8');

@@ -1,17 +1,21 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import {
   buildCockpit,
   cleanLabel,
   embedJson,
+  htmlTitle,
   type Item,
   issueNumberOf,
   linkFromUrl,
+  linkTitle,
   parseDecisionBlock,
   render,
   situationLines,
   splitSentences,
+  splitViewerPath,
 } from './decisions-cockpit.ts';
 
 const item = (over: Partial<Item> = {}): Item => ({
@@ -72,6 +76,7 @@ test('viewerのURLはviewerの相対リンクに、PRはPR番号にする', () =
     label: 'SOL-2208/cover4-compare.html',
     href: '/#SOL-2208/cover4-compare.html',
     viewer: true,
+    path: 'SOL-2208/cover4-compare.html',
   });
   assert.equal(linkFromUrl('https://github.com/example/product/pull/2103')?.label, 'PR #2103');
 });
@@ -173,4 +178,63 @@ test('書式が壊れていれば画面は未記入にフォールバックし�
   );
   assert.equal(warnings.length, 1);
   assert.match(warnings[0] as string, /item 175/);
+});
+
+test('資料の表示名は、書式の表示名 → HTMLの<title> → 「SOL-N の資料」で付け、URLは出さない', () => {
+  const viewer = linkFromUrl('http://localhost:41783/#SOL-2208/cover4-compare.html#3');
+  assert.ok(viewer);
+  const titles = (p: string) => (p === 'SOL-2208/cover4-compare.html' ? '4案の比較' : undefined);
+  assert.equal(linkTitle(viewer, '書式の名前', titles), '書式の名前');
+  assert.equal(linkTitle(viewer, undefined, titles), '4案の比較');
+  assert.equal(
+    linkTitle(viewer, undefined, () => undefined),
+    'SOL-2208 の資料',
+  );
+  const pr = linkFromUrl('https://github.com/example/product/pull/2103');
+  assert.equal(pr && linkTitle(pr, undefined, titles), 'PR #2103');
+  const ext = linkFromUrl('https://example.com/a/b?x=1');
+  assert.equal(ext && linkTitle(ext, undefined, titles), '外部ページ（example.com）');
+  assert.deepEqual(splitViewerPath('P-SOL-15/a/b.html#2'), { id: 'P-SOL-15', file: 'a/b.html' });
+  assert.equal(htmlTitle('<head><TITLE>\n 決める &amp; 見る </TITLE>'), '決める & 見る');
+  assert.equal(htmlTitle('<p>no title</p>'), undefined);
+});
+
+test('カードの資料リンクに、題が付く（書式なしのURLも）', () => {
+  const data = buildCockpit(
+    [withBlock(`${BLOCK}\n資料: | https://viewer.example.com/#SOL-2206/x.html\n`)],
+    new Map(),
+    0,
+    true,
+    () => {},
+    (p) => (p === 'SOL-2206/x.html' ? 'Xの比較' : undefined),
+  );
+  const card = data.decisions[0] as { detail: { links: { label: string }[] } };
+  assert.deepEqual(
+    card.detail.links.map((l) => l.label),
+    ['比較', 'PR', 'Xの比較'],
+  );
+});
+
+test('画面の名前はAgent Cockpitで、faviconは外部ファイルなしのデータURI（青を使わない）', () => {
+  const html = render(
+    readFileSync(new URL('./decisions-cockpit.html', import.meta.url), 'utf8'),
+    buildCockpit([], new Map(), 0, true),
+  );
+  assert.match(html, /<title>Agent Cockpit<\/title>/);
+  assert.match(html, /class="brand">Agent Cockpit</);
+  const icon = /<link rel="icon" type="image\/svg\+xml" href="(data:image\/svg\+xml,[^"]+)"/.exec(
+    html,
+  );
+  assert.ok(icon, 'favicon（データURI）がある');
+  const svg = decodeURIComponent((icon?.[1] ?? '').replace('data:image/svg+xml,', ''));
+  assert.match(svg, /<svg /);
+  assert.doesNotMatch(svg, /https?:\/\/(?!www\.w3\.org)/);
+  // 青（b > r かつ b > g が目立つ色）を使わない
+  for (const [, hex] of svg.matchAll(/#([0-9a-f]{6})/gi)) {
+    const [r, g, b] = [0, 2, 4].map((i) => Number.parseInt((hex as string).slice(i, i + 2), 16));
+    assert.ok(
+      !((b as number) > (r as number) + 30 && (b as number) > (g as number) + 30),
+      `青: #${hex}`,
+    );
+  }
 });

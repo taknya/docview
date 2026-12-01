@@ -1,4 +1,5 @@
-<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Decisions</title>
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Agent Cockpit</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%20viewBox=%270%200%2032%2032%27%3E%3Crect%20width=%2732%27%20height=%2732%27%20rx=%277%27%20fill=%27%23c2570c%27/%3E%3Cpath%20d=%27M6.5%2021a9.5%209.5%200%201%201%2019%200%27%20fill=%27none%27%20stroke=%27%23fff%27%20stroke-width=%272.6%27%20stroke-linecap=%27round%27/%3E%3Cpath%20d=%27M16%2021l5-7%27%20stroke=%27%23fff%27%20stroke-width=%272.6%27%20stroke-linecap=%27round%27/%3E%3Ccircle%20cx=%2716%27%20cy=%2721%27%20r=%272.4%27%20fill=%27%23fff%27/%3E%3C/svg%3E">
 <style>
 [hidden]{display:none!important}
 :root{--bg:#f6f6f4;--pane:#fff;--ink:#151515;--sub:#6b6b66;--line:#e4e4df;--soft:#efefeb;--amber:#b4540a;--amberbg:#fdf1e4;--green:#17803d;--greenbg:#e8f5ec;--red:#b3261e}
@@ -47,7 +48,7 @@ main{padding:22px clamp(14px,4vw,40px) 80px;max-width:980px;width:100%}
 .x{float:right;border:0;background:var(--soft);border-radius:8px;width:32px;height:32px;font-size:18px}
 </style></head><body>
 <div class="app">
-<aside class="rail"><div class="brand">Decisions<small>決めるべきことだけ</small></div><div id="projs"></div><h6>見る</h6><button class="pbtn" id="goDone"><span>決定の記録</span><span class="badge z" id="nDone">0</span></button></aside>
+<aside class="rail"><div class="brand">Agent Cockpit<small>決めるべきことだけ</small></div><div id="projs"></div><h6>見る</h6><button class="pbtn" id="goDone"><span>決定の記録</span><span class="badge z" id="nDone">0</span></button></aside>
 <main>
 <div class="top"><div><h1 id="h1">今日、決めること</h1><p id="sub"></p></div><div class="tabs"><button class="on" id="tq">未決</button><button id="tl">決定済</button></div></div>
 <div class="sample" id="src"></div>
@@ -67,7 +68,7 @@ const $=s=>document.querySelector(s),pend=()=>D.filter(d=>!S.done.find(x=>x.id==
 const PN=id=>P.find(p=>p.id===id).n,IS=(p,i)=>P.find(x=>x.id===p).issues.find(x=>x.id===i);
 const copyText=(d,k)=>`${d.item} は ${d.opts[k].n} で`;
 const fmt=t=>{const x=new Date(t);return `${x.getMonth()+1}/${x.getDate()} ${String(x.getHours()).padStart(2,'0')}:${String(x.getMinutes()).padStart(2,'0')}`};
-const lnk=l=>`<a class="lnk" href="${esc(l.href)}" ${l.viewer?'target="_top"':'target="_blank" rel="noopener"'}>${esc(l.label)} ↗</a>`;
+const lnk=l=>`<a class="lnk" href="${esc(l.href)}" target="_blank" rel="noopener noreferrer">${esc(l.label)} ↗</a>`;
 function copy(text,done){const ok=()=>done&&done(true);if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(text).then(ok,()=>fb())}else fb();function fb(){const a=document.createElement('textarea');a.value=text;a.style.position='fixed';a.style.opacity=0;document.body.appendChild(a);a.select();let r=false;try{r=document.execCommand('copy')}catch(e){}a.remove();done&&done(r)}}
 function rail(){const pp=pend();$('#projs').innerHTML=`<div class="proj"><button class="pbtn ${S.proj==='all'?'on':''}" data-p="all"><span>すべて</span><span class="badge ${pp.length?'':'z'}">${pp.length}</span></button></div>`+P.map(p=>{const n=pp.filter(d=>d.p===p.id).length;return `<div class="proj"><button class="pbtn ${S.proj===p.id&&S.sub==='all'?'on':''}" data-p="${p.id}"><span>${esc(p.n)}</span><span class="badge ${n?'':'z'}">${n}</span></button><div class="issues">${p.issues.map(i=>{const k=pp.filter(d=>d.i===i.id).length;return `<button class="ibtn ${S.sub===i.id?'on':''}" data-p="${p.id}" data-i="${esc(i.id)}"><span>${esc(i.n)} <small style="opacity:.6">${esc(i.no)}</small></span><span>${k||'✓'}</span></button>`}).join('')}</div></div>`}).join('');
 $('#nDone').textContent=S.done.length;document.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>{S.proj=b.dataset.p;S.sub=b.dataset.i||'all';S.tab='q';S.sel=null;draw()})}
