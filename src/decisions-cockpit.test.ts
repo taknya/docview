@@ -221,7 +221,7 @@ test('画面の名前はAgent Cockpitで、faviconは外部ファイルなしの
     buildCockpit([], new Map(), 0, true),
   );
   assert.match(html, /<title>Agent Cockpit<\/title>/);
-  assert.match(html, /class="brand">Agent Cockpit</);
+  assert.match(html, /<h1>Agent Cockpit<\/h1>/);
   const icon = /<link rel="icon" type="image\/svg\+xml" href="(data:image\/svg\+xml,[^"]+)"/.exec(
     html,
   );
@@ -237,4 +237,47 @@ test('画面の名前はAgent Cockpitで、faviconは外部ファイルなしの
       `青: #${hex}`,
     );
   }
+});
+
+test('画像・工数は任意の行で、選択肢ごとに付く。無ければ付かず、壊れていれば投げる', () => {
+  const withExtras = parseDecisionBlock(
+    `${BLOCK}画像: 1 | /SOL-2208/cover/a.jpg\n画像: 2 | /data/issues/SOL-2208/b.png\n工数: 1 | 19\n工数: 2 | 17.5\n`,
+  );
+  assert.equal(withExtras?.options[0]?.img, '/SOL-2208/cover/a.jpg');
+  assert.equal(withExtras?.options[1]?.img, '/data/issues/SOL-2208/b.png');
+  assert.equal(withExtras?.options[0]?.effort, 19);
+  assert.equal(withExtras?.options[1]?.effort, 17.5);
+  const plain = parseDecisionBlock(BLOCK);
+  assert.equal(plain?.options[0]?.img, undefined);
+  assert.equal(plain?.options[0]?.effort, undefined);
+  assert.throws(() => parseDecisionBlock(`${BLOCK}画像: 3 | /SOL-1/a.jpg\n`));
+  assert.throws(() => parseDecisionBlock(`${BLOCK}画像: 1 | https://example.com/a.jpg\n`));
+  assert.throws(() => parseDecisionBlock(`${BLOCK}工数: 1 | たくさん\n`));
+});
+
+test('画像・工数はカードの選択肢に載り、無い選択肢には載らない', () => {
+  const data = buildCockpit(
+    [withBlock(`${BLOCK}画像: 1 | /SOL-2208/a.jpg\n工数: 1 | 3\n`)],
+    new Map(),
+    0,
+    true,
+    () => {},
+  );
+  const card = data.decisions[0] as { opts: { img?: string; effort?: number }[] };
+  assert.equal(card.opts[0]?.img, '/SOL-2208/a.jpg');
+  assert.equal(card.opts[0]?.effort, 3);
+  assert.ok(!('img' in (card.opts[1] ?? {})));
+  assert.ok(!('effort' in (card.opts[1] ?? {})));
+});
+
+test('画面は、選ぶだけでは決まらず、確認の帯で決め、取り消しが残る（B 受信箱）', () => {
+  const html = readFileSync(new URL('./decisions-cockpit.html', import.meta.url), 'utf8');
+  // 選択肢を押すと選ぶだけ（S.selを変えるだけで、S.doneは変えない）
+  assert.match(
+    html,
+    /querySelectorAll\('\.opt'\)\.forEach\(b=>b\.onclick=\(\)=>\{S\.sel\[d\.id\]=\+b\.dataset\.k;draw/,
+  );
+  assert.match(html, /この案で決める/);
+  assert.match(html, /id="undo">取り消す/);
+  assert.match(html, /\$\{d\.item\} は \$\{d\.opts\[k\]\.n\} で/);
 });

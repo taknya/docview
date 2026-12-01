@@ -150,18 +150,28 @@ export function situationLines(item: Item): { lines: string[]; full: string } {
 //   2 | …
 //   推奨: <番号> | <理由1行>
 //   資料: <表示名> | <URL>   （複数行可）
+//   画像: <選択肢番号> | <viewerのパス（/SOL-N/… か /data/…）>   （任意。複数行可。無ければ画像なし）
+//   工数: <選択肢番号> | <数値>   （任意。複数行可。棒の長さ用。無ければ棒なし）
 
 export interface DecisionBlock {
   cost0?: string;
   situation: string[];
-  options: { n: string; d: string; f: { 費用?: string; 期間?: string; リスク?: string } }[];
+  options: {
+    n: string;
+    d: string;
+    f: { 費用?: string; 期間?: string; リスク?: string };
+    img?: string;
+    effort?: number;
+  }[];
   rec?: { k: number; why: string };
   links: { label: string; href: string }[];
 }
 
-const LABELS = ['決めないと', '状況', '選択肢', '推奨', '資料'] as const;
+const LABELS = ['決めないと', '状況', '選択肢', '推奨', '資料', '画像', '工数'] as const;
 const LABEL_LINE = new RegExp(`^\\s*(${LABELS.join('|')})\\s*[:：]\\s*(.*)$`);
 const OPTION_LINE = /^\s*(\d+)\s*[|｜]\s*(.*)$/;
+/** 画像は、viewerが配るパスだけ（共有ドライブの/SOL-N/・/P-SOL-N/、またはHDDの/data/） */
+const IMAGE_PATH = /^\/(?:(?:P-)?SOL-\d+|data)\/[^\s"'<>]+$/;
 const FIELD = /^(費用|期間|リスク)\s*[:：]\s*(.*)$/;
 
 /** commentのブロックを読む。書式が無ければnull、あるのに壊れていればErrorを投げる */
@@ -186,7 +196,7 @@ export function parseDecisionBlock(text: string): DecisionBlock | null {
 
   const optionLines = (sections.get('選択肢') ?? []).filter((l) => OPTION_LINE.test(l));
   if (optionLines.length < 2) throw new Error('選択肢が2つ以上ありません');
-  const options = optionLines.map((line, index) => {
+  const options: DecisionBlock['options'] = optionLines.map((line, index) => {
     const m = OPTION_LINE.exec(line) as RegExpExecArray;
     if (Number(m[1]) !== index + 1)
       throw new Error(`選択肢の番号が ${index + 1} ではありません: ${line}`);
@@ -219,6 +229,27 @@ export function parseDecisionBlock(text: string): DecisionBlock | null {
     const [label = '', url = ''] = line.split(/\s*[|｜]\s*/);
     if (!/^https?:\/\//.test(url.trim())) throw new Error(`資料のURLが読めません: ${line}`);
     links.push({ label: label.trim(), href: url.trim() });
+  }
+
+  // 選択肢ごとの任意の情報：画像・工数
+  for (const line of sections.get('画像') ?? []) {
+    if (!line) continue;
+    const [num = '', value = ''] = line.split(/\s*[|｜]\s*/);
+    const option = options[Number(num.trim()) - 1];
+    if (!option) throw new Error(`画像の選択肢番号が選択肢にありません: ${line}`);
+    if (!IMAGE_PATH.test(value.trim()))
+      throw new Error(`画像のパスが読めません（/SOL-N/… か /data/…）: ${line}`);
+    option.img = value.trim();
+  }
+  for (const line of sections.get('工数') ?? []) {
+    if (!line) continue;
+    const [num = '', value = ''] = line.split(/\s*[|｜]\s*/);
+    const option = options[Number(num.trim()) - 1];
+    const effort = Number(value.trim());
+    if (!option) throw new Error(`工数の選択肢番号が選択肢にありません: ${line}`);
+    if (!value.trim() || !Number.isFinite(effort) || effort < 0)
+      throw new Error(`工数が数値ではありません: ${line}`);
+    option.effort = effort;
   }
 
   const one = (name: string) => (sections.get(name) ?? []).join(' ').trim() || undefined;
@@ -477,10 +508,10 @@ export function buildCockpit(
         : dec.replies.findIndex((r) => r.recommended);
       const opts = (
         block?.options ??
-        dec.replies.map((r) => ({
+        dec.replies.map((r): DecisionBlock['options'][number] => ({
           n: cleanLabel(r.label),
           d: '',
-          f: {} as Record<string, string | undefined>,
+          f: {},
         }))
       ).map((o, k) => ({
         n: o.n,
@@ -490,6 +521,8 @@ export function buildCockpit(
           ['期間', o.f.期間 || NIL],
           ['リスク', o.f.リスク || NIL],
         ],
+        ...(o.img ? { img: o.img } : {}),
+        ...(o.effort !== undefined ? { effort: o.effort } : {}),
         rec: k === recIndex ? block?.rec?.why || NIL : '',
         recommended: k === recIndex,
       }));
