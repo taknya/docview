@@ -6,9 +6,12 @@ import test from 'node:test';
 
 import { listDecisionFiles } from './cockpit-folder.ts';
 import {
+  compareSeen,
+  contentFingerprint,
   groupByOwner,
   parseDecision,
   resolveSource,
+  seenSnapshot,
   signatureOf,
   waitingLabel,
 } from './cockpit-model.js';
@@ -203,4 +206,70 @@ test('置き場の一覧は、JSONだけを名前順に返し、隠しfile・sym
     ['a-1.json', 'b-2.json'],
   );
   assert.equal(files[0]?.size, 7);
+});
+
+const cardOf = (mutate: (value: ReturnType<typeof valid>) => void = () => {}) => {
+  const value = valid();
+  mutate(value);
+  const result = parse(value);
+  assert.equal(result.ok, true);
+  if (!result.ok) throw new Error('invalid');
+  return result.card;
+};
+
+test('内容の指紋：問い・選択肢・推奨・資料の一覧が変われば変わり、状況の文や待ち始めでは変わらない', () => {
+  const base = contentFingerprint(cardOf());
+  assert.equal(contentFingerprint(cardOf()), base, '同じ内容は同じ指紋');
+  const changes: [string, (v: ReturnType<typeof valid>) => void][] = [
+    ['問い', (v) => (v.ask = '別の問い')],
+    ['選択肢の名前', (v) => (v.options[0]!.name = '別の案')],
+    ['選択肢の良い点', (v) => (v.options[0]!.pros = ['別の点'])],
+    ['推奨の番号', (v) => (v.recommend = { option: 2, why: '見ながら決められる' })],
+    ['推奨の理由', (v) => (v.recommend = { option: 1, why: '別の理由' })],
+    ['資料の足し引き', (v) => v.see.pop()],
+    ['資料のサムネイル', (v) => (v.see[0]!.image = '/SOL-2209/other.jpg')],
+  ];
+  for (const [name, mutate] of changes) {
+    assert.notEqual(contentFingerprint(cardOf(mutate)), base, `${name}が変わると変わる`);
+  }
+  assert.equal(contentFingerprint(cardOf((v) => (v.context = ['別の状況']))), base);
+  assert.equal(contentFingerprint(cardOf((v) => (v.since = '2026-11-01T00:00:00Z'))), base);
+});
+
+test('最後に見た記録との比較：内容の変化と、資料のfileの更新時刻の変化を分けて返す', () => {
+  const card = cardOf();
+  const seen = seenSnapshot(card, { '/SOL-2209/mock.html': 100, '/SOL-2209/ev.jpg': 200 });
+  assert.equal(compareSeen(seen, seen), null, '変化なし');
+  assert.equal(compareSeen(undefined, seen), null, '記録が無ければ知らせない');
+
+  const assetsChanged = seenSnapshot(card, { '/SOL-2209/mock.html': 150, '/SOL-2209/ev.jpg': 200 });
+  assert.deepEqual(compareSeen(seen, assetsChanged), {
+    content: false,
+    assets: ['/SOL-2209/mock.html'],
+  });
+
+  const contentChanged = seenSnapshot(
+    cardOf((v) => (v.ask = '別の問い')),
+    {
+      '/SOL-2209/mock.html': 100,
+      '/SOL-2209/ev.jpg': 200,
+    },
+  );
+  assert.deepEqual(compareSeen(seen, contentChanged), { content: true, assets: [] });
+
+  // 資料の足し引きは内容の変化で数え、資料の変化には数えない。fileが現れた（null→時刻）は資料の変化
+  const added = seenSnapshot(card, {
+    '/SOL-2209/mock.html': 100,
+    '/SOL-2209/ev.jpg': 200,
+    '/SOL-1/new.html': 5,
+  });
+  assert.equal(compareSeen(seen, added), null);
+  const missing = seenSnapshot(card, { '/SOL-2209/mock.html': null, '/SOL-2209/ev.jpg': 200 });
+  const appeared = seenSnapshot(card, { '/SOL-2209/mock.html': 300, '/SOL-2209/ev.jpg': 200 });
+  assert.deepEqual(compareSeen(missing, appeared), {
+    content: false,
+    assets: ['/SOL-2209/mock.html'],
+  });
+  // 資料の一覧がまだ無かった（null）間は、資料の変化を判定しない
+  assert.equal(compareSeen(seenSnapshot(card, null), assetsChanged), null);
 });

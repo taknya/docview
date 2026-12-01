@@ -41,6 +41,7 @@ export interface Card {
 export type ParseResult = { ok: true; card: Card } | { ok: false; error: string; file: string };
 export interface Manifest {
   files: { name: string; size: number; mtimeMs: number }[];
+  assets?: Record<string, AssetTimes> | null;
 }
 export const COCKPIT_BASE: string;
 export function resolveSource(source: unknown): Resolved | null;
@@ -49,3 +50,14 @@ export function parseDecision(source: string, fileName: string): ParseResult;
 export function signatureOf(manifest: Manifest | null | undefined): string;
 export function groupByOwner(cards: Card[]): { owner: string; cards: Card[] }[];
 export function waitingLabel(since: number | undefined, now: number): string;
+export type AssetTimes = Record<string, number | null>;
+export interface SeenSnapshot {
+  fp: string;
+  a: AssetTimes | null;
+}
+export function contentFingerprint(card: Card): string;
+export function seenSnapshot(card: Card, assets: AssetTimes | null | undefined): SeenSnapshot;
+export function compareSeen(
+  seen: SeenSnapshot | null | undefined,
+  current: SeenSnapshot,
+): { content: boolean; assets: string[] } | null;

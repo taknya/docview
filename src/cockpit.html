@@ -86,19 +86,45 @@ h2.q{font-size:30px;line-height:1.25;letter-spacing:-.025em;font-weight:750;marg
 .pb{flex:1;min-height:0;display:flex;background:#fff}.pb iframe{flex:1;border:0;width:100%;background:#fff}.pb img{max-width:100%;max-height:100%;margin:auto;object-fit:contain}
 .bad{margin:0 20px 6px;font-size:12px;color:var(--danger)}.bad summary{cursor:pointer;font-weight:600}.bad li{margin:4px 0 0 16px;overflow-wrap:anywhere;color:var(--ink2)}
 @media(max-width:860px){.panel{width:100%}.upd{padding:8px 16px}.see{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.see.s1{grid-template-columns:minmax(0,1fr)}}
-</style></head><body><div class="app" id="app"></div>
+.note{position:fixed;top:62px;right:16px;z-index:15;width:min(340px,calc(100% - 32px));background:var(--surface);border:1px solid var(--line2);border-radius:var(--r);box-shadow:var(--sh);padding:10px 12px 8px}
+.note .nt{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;color:var(--warn)}.note .nx{margin-left:auto;width:26px;height:26px;border-radius:8px;color:var(--ink3);font-size:16px;line-height:1}
+.note ul{list-style:none;padding:0;margin:4px 0 0}.note li button{display:block;width:100%;text-align:left;padding:6px 6px;border-radius:8px}.note li button:hover{background:var(--bg)}
+.note li b{display:block;font-size:13px;line-height:1.4;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.note li em{display:block;font-style:normal;font-size:12.5px;color:var(--warn);font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+</style></head><body><div class="app" id="app"></div><aside class="note" id="note" role="status" hidden></aside>
 <div class="drawer" id="drawer" hidden></div>
 <script type="module">
 // Agent Cockpit：固定のアプリ。誰も書き換えない。中身は decisions/*.json（botが1件ずつ置く）を読んで描く。
 // 一覧（manifest）を短い間隔で見て、変わったら読み直す。検証は /__cockpit/model.js（足りない項目は出さない）。
-import {COCKPIT_BASE,groupByOwner,parseDecision,signatureOf,waitingLabel} from '/__cockpit/model.js';
+import {COCKPIT_BASE,compareSeen,groupByOwner,parseDecision,seenSnapshot,signatureOf,waitingLabel} from '/__cockpit/model.js';
 const POLL_MS=3000;
 const esc=t=>String(t??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const $=s=>document.querySelector(s);
 const DONE_KEY='cockpit.done.v2';
 // 状態：cards＝読めたカード、bad＝読めないfile、sig＝今描いているmanifestの印、pending＝新しいmanifest（まだ反映していない）
-const S={cards:[],bad:[],mtime:{},sig:null,pending:null,cur:null,sel:{},done:{},panel:null,offline:false,checkedAt:null,loaded:false};
+const S={cards:[],bad:[],mtime:{},assets:null,seen:{},noteOff:null,lastUpd:'',sig:null,pending:null,cur:null,sel:{},done:{},panel:null,offline:false,checkedAt:null,loaded:false};
 try{const o=JSON.parse(localStorage.getItem(DONE_KEY)||'{}');if(o&&typeof o==='object')S.done=o}catch(e){}
+// 更新の知らせ：カードごとの「最後に見た時」の記録（内容の指紋・資料のfileの更新時刻）。serverには保存しない。初回（記録が無い）は、すべて既読
+const SEEN_STORE='cockpit.seen.v1';
+try{const o=JSON.parse(localStorage.getItem(SEEN_STORE)||'{}');if(o&&typeof o==='object')S.seen=o}catch(e){}
+const saveSeen=()=>{try{localStorage.setItem(SEEN_STORE,JSON.stringify(S.seen))}catch(e){}};
+const curSnap=c=>seenSnapshot(c,S.assets?S.assets[c.file]:null);
+function syncSeen(){let dirty=false;for(const c of S.cards){const cur=curSnap(c),e=S.seen[c.id];if(!e){S.seen[c.id]=cur;dirty=true}else if(!e.a&&cur.a){e.a=cur.a;dirty=true}}if(dirty)saveSeen()}
+const updateOf=c=>compareSeen(S.seen[c.id],curSnap(c));
+function markSeen(id){const c=S.cards.find(x=>x.id===id);if(c&&updateOf(c)){S.seen[id]=curSnap(c);saveSeen()}}
+const updates=()=>order().map(c=>({c,u:updateOf(c)})).filter(x=>x.u);
+const updSig=()=>updates().map(({c})=>{const k=curSnap(c);return c.id+k.fp+JSON.stringify(k.a)}).join('|');
+function assetName(c,url){
+  const s=c.see.find(x=>x.url===url||(x.thumb&&x.thumb.url===url));if(s)return s.name;
+  const o=c.options.find(x=>x.image&&x.image.url===url);if(o)return `${o.n}案の画像`;
+  try{return decodeURIComponent(url.split(/[?#]/)[0].split('/').pop())}catch(e){return url}}
+const whatChanged=(c,u)=>[u.content?'カードの内容':'',u.assets.length?'資料：'+u.assets.map(a=>assetName(c,a)).join('・'):''].filter(Boolean).join(' ／ ');
+function drawNote(){
+  const e=$('#note'),list=updates();
+  if(!list.length||S.noteOff===updSig()){e.hidden=true;e.innerHTML='';return}
+  e.hidden=false;
+  e.innerHTML=`<div class="nt"><span>更新があります（${list.length}件）</span><button class="nx" aria-label="知らせを閉じる" data-nclose="1">×</button></div><ul>${list.map(({c,u})=>`<li><button data-note="${esc(c.id)}"><b>${esc(c.issue?c.issue.no:'item '+c.item)}　${esc(c.ask)}</b><em>${esc(whatChanged(c,u))}</em></button></li>`).join('')}</ul>`;
+  e.querySelector('[data-nclose]').onclick=()=>{S.noteOff=updSig();drawNote()};
+  e.querySelectorAll('[data-note]').forEach(b=>b.onclick=()=>{S.cur=b.dataset.note;S.panel=null;markSeen(S.cur);draw();const bb=$('.body');if(bb)bb.scrollTop=0})}
 const save=()=>{try{localStorage.setItem(DONE_KEY,JSON.stringify(S.done))}catch(e){}};
 // 決めた記録は、そのカードのfileが変わったら無効にする（中身が変わった件を決定済みと扱わない）
 const isDone=c=>S.done[c.id]!==undefined&&S.done[c.id].m===S.mtime[c.file];
@@ -122,7 +148,7 @@ async function loadAll(manifest){
   S.cards=results.filter(x=>x.r.ok).map(x=>x.r.card);
   S.bad=results.filter(x=>!x.r.ok).map(x=>({file:x.f.name,error:x.r.error}));
   S.mtime=Object.fromEntries(manifest.files.map(f=>[f.name,f.mtimeMs]));
-  S.sig=signatureOf(manifest);S.pending=null;
+  S.sig=signatureOf(manifest);S.pending=null;syncSeen();
   for(const id of Object.keys(S.sel))if(!S.cards.find(c=>c.id===id))delete S.sel[id];
   if(S.panel&&!S.cards.find(c=>c.id===S.panel.id))S.panel=null;
 }
@@ -131,12 +157,14 @@ async function check(){
     const manifest=await (await getOk('/__cockpit/manifest')).json();
     const wasOffline=S.offline;S.offline=false;S.checkedAt=Date.now();
     const sig=signatureOf(manifest);
+    if(manifest.assets)S.assets=manifest.assets;
     if(!S.loaded){await loadAll(manifest);S.loaded=true;draw();return}
     if(sig!==S.sig){
       const fresh=!S.pending||signatureOf(S.pending)!==sig;S.pending=manifest;
       // 何も選んでいない・資料を開いていないときは、そのまま反映する。作業の途中なら「更新あり」を出して、押すまで待つ
       if(idle()){await loadAll(manifest);draw()}else if(fresh||wasOffline)draw()
     }else if(wasOffline)draw()
+    syncSeen();if(updSig()!==S.lastUpd)draw();
   }catch(e){const was=S.offline;S.offline=true;if(!was||!S.loaded)draw()}
 }
 const idle=()=>!Object.keys(S.sel).some(id=>{const c=S.cards.find(x=>x.id===id);return c&&!isDone(c)})&&!S.panel&&$('#drawer').hidden;
@@ -167,7 +195,7 @@ function rail(){
   return `<aside class="rail"><div class="brand"><i><svg width="16" height="16" viewBox="0 0 32 32"><path d="M7 21a9 9 0 0 1 18 0" fill="none" stroke="#fff" stroke-width="3.4" stroke-linecap="round"/><circle cx="16" cy="21" r="2.8" fill="#fff"/><path d="M16 21l5-7" stroke="#fff" stroke-width="3.4" stroke-linecap="round"/></svg></i><b>Agent Cockpit</b><small>${S.checkedAt?fmt(S.checkedAt):''}</small></div>
 <button class="rclose" data-lclose="1">閉じる</button>
 <div class="sum"><b>${pend}件</b><span>決めること ・ 約${pend}分</span></div>
-<div class="list">${groups.map(g=>`<div class="grp"><span>${esc(g.owner)}</span><span>${g.cards.filter(c=>!isDone(c)).length}</span></div>`+g.cards.map(c=>`<button class="row ${c.id===S.cur?'on':''} ${isDone(c)?'dn':''}" data-id="${esc(c.id)}"><span class="dot ${isDone(c)?'ok':''}"></span><span style="min-width:0"><div class="t">${esc(c.ask)}</div><div class="s"><span>${esc(issueText(c))}</span>${isDone(c)?'<em style="color:var(--ink3)">✓ 決定済</em>':''}</div></span></button>`).join('')).join('')}</div>${badHtml}<p class="foot" style="padding:10px 20px 16px;margin:0">※決めた内容は、まだ書き戻されません</p></aside>`}
+<div class="list">${groups.map(g=>`<div class="grp"><span>${esc(g.owner)}</span><span>${g.cards.filter(c=>!isDone(c)).length}</span></div>`+g.cards.map(c=>`<button class="row ${c.id===S.cur?'on':''} ${isDone(c)?'dn':''}" data-id="${esc(c.id)}"><span class="dot ${isDone(c)?'ok':''}"></span><span style="min-width:0"><div class="t">${esc(c.ask)}</div><div class="s"><span>${esc(issueText(c))}</span>${updateOf(c)?'<em>更新あり</em>':''}${isDone(c)?'<em style="color:var(--ink3)">✓ 決定済</em>':''}</div></span></button>`).join('')).join('')}</div>${badHtml}<p class="foot" style="padding:10px 20px 16px;margin:0">※決めた内容は、まだ書き戻されません</p></aside>`}
 function cmdBar(c){
   const k=S.sel[c.id];
   if(isDone(c)){const dk=doneK(c);return `<div class="cp"><span>チャットへ：</span><code>${esc(copyText(c,dk))}</code><button id="cpb">コピー</button></div><div class="cmd"><div class="done"><span class="ic">${ic.chk}</span><span class="st"><b>決めました：</b>${esc(c.options[dk].name)}</span></div><span class="acts"><button class="btn g" id="undo">取り消す</button><button class="btn p" id="next">次の件へ<span class="k">→</span></button></span></div>`}
@@ -180,20 +208,22 @@ function view(c){
   const wait=waitingLabel(c.since,Date.now());
   const upd=S.pending?`<div class="upd"><span>更新があります</span><button id="reload">反映する</button></div>`:(S.offline?`<div class="upd"><span>serverに接続できません（表示は最後に読んだ内容です）</span></div>`:'');
   return `<section class="main"><div class="top"><button class="lbtn" data-lopen="1">件名</button><div class="crumb"><b>${esc(c.owner)}</b>›<span>${esc(issueText(c))}</span></div><div class="pg"><span>${i+1} / ${list.length}</span><button data-nav="${(i+list.length-1)%list.length}" aria-label="前の件">‹</button><button data-nav="${(i+1)%list.length}" aria-label="次の件">›</button></div></div>${upd}
-<div class="body"><div class="kick">${esc(c.owner)}${c.issue?' › '+esc(c.issue.no):''}${wait?` <span class="wait">${wait}</span>`:''}</div><h2 class="q">${esc(c.ask)}</h2>${c.context.length?`<p class="ctx">${c.context.map(esc).join(' ')}</p>`:''}
+<div class="body"><div class="kick">${esc(c.owner)}${c.issue?' › '+esc(c.issue.no):''}${wait?` <span class="wait">${wait}</span>`:''}${updateOf(c)?` <span class="wait">更新あり</span>`:''}</div><h2 class="q">${esc(c.ask)}</h2>${c.context.length?`<p class="ctx">${c.context.map(esc).join(' ')}</p>`:''}
 ${seeBlock(c)}
 ${bin?`<div class="bin">${c.options.map((o,k)=>opt(c,o,k,sel,true,max)).join('')}</div>`:`<div class="opts c${Math.min(c.options.length,4)}">${c.options.map((o,k)=>opt(c,o,k,sel,false,max)).join('')}</div>`}
 ${rec?`<div class="why"><b>推奨の理由</b><span>${esc(c.recommend.why)}</span></div>`:''}
 </div><div class="bar2">${cmdBar(c)}</div>${panelHtml(c)}</section>`}
 function draw(){
   const app=$('#app');
+  if(!S.loaded||!S.cards.length)$('#note').hidden=true;
   if(!S.loaded){app.innerHTML=`<div class="empty" style="grid-column:1/-1"><b>${S.offline?'serverに接続できません':'読み込み中'}</b>${S.offline?'Illustrateのserverが起きているか確かめてください。':''}</div>`;return}
   if(!S.cards.length){app.innerHTML=`<div class="empty" style="grid-column:1/-1"><b>決めることは、ありません</b>decisions/ に決定カードがありません。${S.bad.length?`（読めないfileが${S.bad.length}件あります）`:''}</div>`;return}
+  S.lastUpd=updSig();drawNote();
   if(S.cur===null||!curCard())S.cur=(order().find(c=>!isDone(c))||order()[0]).id;
   const c=curCard(),keep=app.querySelector('.body'),y=keep?keep.scrollTop:0,open=app.classList.contains('lopen');
   app.innerHTML=rail()+view(c);app.classList.toggle('lopen',open);
   const b=app.querySelector('.body');if(b)b.scrollTop=y;
-  app.querySelectorAll('.row[data-id]').forEach(el=>el.onclick=()=>{S.cur=el.dataset.id;S.panel=null;app.classList.remove('lopen');draw();const bb=app.querySelector('.body');if(bb)bb.scrollTop=0});
+  app.querySelectorAll('.row[data-id]').forEach(el=>el.onclick=()=>{S.cur=el.dataset.id;markSeen(S.cur);S.panel=null;app.classList.remove('lopen');draw();const bb=app.querySelector('.body');if(bb)bb.scrollTop=0});
   app.querySelectorAll('[data-nav]').forEach(el=>el.onclick=()=>go(+el.dataset.nav));
   app.querySelectorAll('[data-lopen]').forEach(el=>el.onclick=()=>app.classList.add('lopen'));
   app.querySelectorAll('[data-lclose]').forEach(el=>el.onclick=()=>app.classList.remove('lopen'));
@@ -206,7 +236,7 @@ function draw(){
   const rl=$('#reload');if(rl)rl.onclick=applyPending;
   const cb=$('#cpb');if(cb)cb.onclick=()=>copy(copyText(c,doneK(c)),r=>{cb.textContent=r?'コピーしました':'コピーできません'});
   const dt=$('#det');if(dt)dt.onclick=()=>detail(c)}
-function go(i){const list=order();S.cur=list[i].id;S.panel=null;draw();const b=$('.body');if(b)b.scrollTop=0}
+function go(i){const list=order();S.cur=list[i].id;markSeen(S.cur);S.panel=null;draw();const b=$('.body');if(b)b.scrollTop=0}
 function next(){const list=order(),i=list.findIndex(x=>x.id===S.cur);for(let n=1;n<=list.length;n++){const j=(i+n)%list.length;if(!isDone(list[j])){go(j);return}}go((i+1)%list.length)}
 function decide(c){const k=S.sel[c.id];if(k===undefined)return;S.done[c.id]={k,m:S.mtime[c.file]};save();delete S.sel[c.id];draw()}
 function detail(c){

@@ -380,6 +380,7 @@ test('installはruntimeのfileだけをcopyし、copyした先で単独に起動
   });
   assert.equal(installed.activated, true);
   assert.deepEqual(readdirSync(installed.runtimeDirectory).sort(), [
+    'cockpit-assets.ts',
     'cockpit-folder.ts',
     'cockpit-model.js',
     'index-scan.ts',

@@ -183,10 +183,11 @@ const server = http.createServer((request, response) => {
 
   // コックピットの置き場の一覧。画面はこれを短い間隔で見て、変わったら読み直す（保存するだけで更新される）
   if (pathname === COCKPIT_MANIFEST_PATH) {
-    void sendSnapshot<ManifestFile[]>(request, response, 'manifest', (files, at) => ({
-      files,
-      at,
-    }));
+    // カードが指す資料のfileの更新時刻（assets）は、別のworkerの前回の結果を添える。まだ無ければnull（待たない）
+    void sendSnapshot<ManifestFile[]>(request, response, 'manifest', (files, at) => {
+      const assets = scan.assets();
+      return { files, at, assets: assets?.value ?? null, assetsAt: assets?.at ?? null };
+    });
     return;
   }
 

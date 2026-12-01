@@ -232,3 +232,47 @@ export function waitingLabel(since, now) {
   const days = Math.floor((now - since) / 86_400_000);
   return days <= 0 ? '今日から待ち' : `決定待ち ${days}日`;
 }
+
+// ---- 更新の知らせ（カードの内容・資料のfileの変化） ----
+
+/** 文字列の短い指紋（FNV-1a 32bit）。内容が同じなら同じ、変われば（ほぼ確実に）変わる */
+function hash(textValue) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < textValue.length; i += 1) {
+    h ^= textValue.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h.toString(16).padStart(8, '0');
+}
+
+/** カードの内容の指紋：問い・選択肢・推奨・資料の一覧。状況の文や待ち始めの日時が変わっても変わらない */
+export function contentFingerprint(card) {
+  return hash(
+    JSON.stringify([
+      card.ask,
+      card.options.map((o) => [o.name, o.desc, o.cost, o.time, o.risk, o.effort, o.pros, o.cons, o.image?.url]),
+      card.recommend ? [card.recommend.option, card.recommend.why] : null,
+      card.see.map((s) => [s.name, s.url, s.tag, s.thumb?.url]),
+    ]),
+  );
+}
+
+/** 「見た時」の記録：内容の指紋と、資料のfileの更新時刻（url→ms）。資料の一覧がまだ無いときはnull */
+export function seenSnapshot(card, assets) {
+  return { fp: contentFingerprint(card), a: assets ?? null };
+}
+
+/**
+ * 最後に見た記録（seen）と今（current）を比べる。変化が無ければnull。
+ * content＝カードの内容が変わった、assets＝資料のfileの更新時刻が変わったURL（どちらの記録にもあるものだけ。
+ * 資料の足し引きはカードの内容の変化として数える）
+ */
+export function compareSeen(seen, current) {
+  if (!seen) return null;
+  const content = seen.fp !== current.fp;
+  const assets = [];
+  if (seen.a && current.a)
+    for (const [url, mtime] of Object.entries(current.a))
+      if (Object.hasOwn(seen.a, url) && seen.a[url] !== mtime) assets.push(url);
+  return content || assets.length ? { content, assets } : null;
+}

@@ -10,6 +10,7 @@
 import { Worker } from 'node:worker_threads';
 
 import type { IllustrationEntry } from './index-scan.ts';
+import type { CardAssets } from './cockpit-assets.ts';
 import type { ManifestFile } from './cockpit-folder.ts';
 import type { DataRoots } from './path-policy.ts';
 import type { ResolveJob, ResolveReply, ScanWorkerData, WorkerKind } from './scan-worker.ts';
@@ -38,7 +39,7 @@ export interface ScanServiceOptions {
   now?: () => number;
   workerUrl?: URL;
   /** 走査の間隔（ms）。走査が終わってから次を始めるまで */
-  intervalMs?: Partial<Record<'index' | 'manifest' | 'media', number>>;
+  intervalMs?: Partial<Record<'index' | 'manifest' | 'assets' | 'media', number>>;
   /** この時間、結果が来なければworkerを作り直す（ms） */
   stallMs?: number;
   /** 1回のpath解決を待つ上限（ms） */
@@ -46,7 +47,7 @@ export interface ScanServiceOptions {
   resolvePoolSize?: number;
 }
 
-const DEFAULT_INTERVAL_MS = { index: 5000, manifest: 2000, media: 5000 };
+const DEFAULT_INTERVAL_MS = { index: 5000, manifest: 2000, assets: 5000, media: 5000 };
 const DEFAULT_STALL_MS = 60_000;
 const DEFAULT_RESOLVE_TIMEOUT_MS = 20_000;
 const DEFAULT_POOL_SIZE = 3;
@@ -73,9 +74,14 @@ export function createScanService(options: ScanServiceOptions) {
   };
 
   // ---- 定期走査（index・manifest・media） ----
-  type Scanned = 'index' | 'manifest' | 'media';
+  type Scanned = 'index' | 'manifest' | 'assets' | 'media';
   const snapshots: { [K in Scanned]?: Snapshot<unknown> } = {};
-  const waiters: { [K in Scanned]: (() => void)[] } = { index: [], manifest: [], media: [] };
+  const waiters: { [K in Scanned]: (() => void)[] } = {
+    index: [],
+    manifest: [],
+    assets: [],
+    media: [],
+  };
   const scanners = new Map<Scanned, { worker: Worker; lastSeen: number }>();
 
   function startScanner(kind: Scanned): void {
@@ -114,7 +120,7 @@ export function createScanService(options: ScanServiceOptions) {
     worker.on('exit', () => restart('exit'));
   }
 
-  for (const kind of ['index', 'manifest', 'media'] as const) startScanner(kind);
+  for (const kind of ['index', 'manifest', 'assets', 'media'] as const) startScanner(kind);
 
   // 結果が長く来ないworkerは、詰まっているとみなして作り直す（mainは止まらない）
   const watchdog = setInterval(() => {
@@ -229,6 +235,7 @@ export function createScanService(options: ScanServiceOptions) {
   return {
     index: () => snapshot<IllustrationEntry[]>('index'),
     manifest: () => snapshot<ManifestFile[]>('manifest'),
+    assets: () => snapshot<CardAssets>('assets'),
     externalMediaConnected: () => snapshot<boolean>('media'),
     ready,
     resolveFile,

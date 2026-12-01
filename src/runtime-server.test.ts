@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { type ChildProcess, spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import net from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -65,7 +65,7 @@ async function startServer(t: TestContext, { slowFsMs = 0 }: { slowFsMs?: number
     const body = await response.text();
     return { status: response.status, body, ms: performance.now() - startedAt, response };
   };
-  return { timed, logs: () => output };
+  return { timed, logs: () => output, root };
 }
 
 test('平常：一覧・manifest・file配信が、前と同じ形で返る', async (t) => {
@@ -112,4 +112,66 @@ test('共有ドライブの読みが詰まっても、mainは/・/__health・一
   assert.equal((await slowFile).status, 200);
   await slowIndex;
   assert.ok(!logs().includes('loop-lag'), 'main threadのloopは塞がらない');
+});
+
+const card = (source: string) =>
+  JSON.stringify({
+    item: 1,
+    owner: 'Sapilio',
+    ask: '決めますか？',
+    see: [{ name: 'モック', src: source }],
+    options: [{ name: 'a' }, { name: 'b' }],
+  });
+
+interface ManifestBody {
+  files: { name: string }[];
+  assets: Record<string, Record<string, number | null>> | null;
+}
+
+test('manifestに、カードの資料のfileの更新時刻が載り、資料を更新すると変わる', async (t) => {
+  const { timed, root } = await startServer(t);
+  writeFileSync(
+    path.join(root, 'Projects', 'P-SOL-15', 'decisions', 'x-2.json'),
+    card('/SOL-1/a.html'),
+  );
+  const read = async () => JSON.parse((await timed('/__cockpit/manifest')).body) as ManifestBody;
+  const until = async (done: (body: ManifestBody) => boolean) => {
+    for (let i = 0; i < 160; i += 1) {
+      const body = await read();
+      if (done(body)) return body;
+      await sleep(100);
+    }
+    return read();
+  };
+  const first = await until(
+    (body) => typeof body.assets?.['x-2.json']?.['/SOL-1/a.html'] === 'number',
+  );
+  const before = first.assets?.['x-2.json']?.['/SOL-1/a.html'];
+  assert.equal(typeof before, 'number', '資料のfileの更新時刻が載る');
+  assert.deepEqual(first.assets?.['x-1.json'], {}, '資料の無いカード（読めないfileも）は空');
+
+  const later = new Date(Date.now() + 60_000);
+  utimesSync(path.join(root, 'Issues', 'SOL-1', 'a.html'), later, later);
+  const changed = await until((body) => body.assets?.['x-2.json']?.['/SOL-1/a.html'] !== before);
+  assert.notEqual(
+    changed.assets?.['x-2.json']?.['/SOL-1/a.html'],
+    before,
+    '資料の更新が反映される',
+  );
+});
+
+test('共有ドライブが詰まっても、資料の走査はmanifestの応答を遅くしない', async (t) => {
+  const { timed, root } = await startServer(t, { slowFsMs: 1500 });
+  writeFileSync(
+    path.join(root, 'Projects', 'P-SOL-15', 'decisions', 'x-2.json'),
+    card('/SOL-1/a.html'),
+  );
+  // 最初の一覧が出るまでは待つ（1回の読みが1.5秒かかる）。出た後は、資料の走査が終わっていなくても即答する
+  for (let i = 0; i < 6 && (await timed('/__cockpit/manifest')).status !== 200; i += 1);
+  for (let round = 0; round < 6; round += 1) {
+    const result = await timed('/__cockpit/manifest');
+    assert.equal(result.status, 200);
+    assert.ok(result.ms < 300, `manifestは即答する（${Math.round(result.ms)}ms）`);
+    await sleep(300);
+  }
 });

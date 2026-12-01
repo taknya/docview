@@ -50,6 +50,7 @@ const RUNTIME_FILES = [
   'runtime-server.ts',
   'path-policy.ts',
   'cockpit-folder.ts',
+  'cockpit-assets.ts',
   'cockpit-model.js',
   'index-scan.ts',
   'scan-service.ts',

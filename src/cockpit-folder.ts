@@ -13,19 +13,24 @@ export interface ManifestFile {
   mtimeMs: number;
 }
 
+/** decisions/の実path。置き場が無ければnull */
+export function decisionsDirectory(engineeringRoot: string): string | null {
+  try {
+    const root = realpathSync(path.resolve(engineeringRoot));
+    const directory = path.join(root, 'Projects', COCKPIT_PROJECT, DECISIONS_DIRECTORY);
+    return lstatSync(directory).isDirectory() ? directory : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * decisions/の中の、決定カードのJSON（`*.json`）の名前・大きさ・更新時刻。
  * 隠しfile・symlink・directoryは含めない。置き場が無ければ空。
  */
 export function listDecisionFiles(engineeringRoot: string): ManifestFile[] {
-  let directory: string;
-  try {
-    const root = realpathSync(path.resolve(engineeringRoot));
-    directory = path.join(root, 'Projects', COCKPIT_PROJECT, DECISIONS_DIRECTORY);
-    if (!lstatSync(directory).isDirectory()) return [];
-  } catch {
-    return [];
-  }
+  const directory = decisionsDirectory(engineeringRoot);
+  if (!directory) return [];
   const files: ManifestFile[] = [];
   for (const name of readdirSync(directory)) {
     if (name.startsWith('.') || !name.toLowerCase().endsWith('.json')) continue;

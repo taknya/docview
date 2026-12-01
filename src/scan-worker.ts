@@ -9,6 +9,7 @@
 import { statSync } from 'node:fs';
 import { parentPort, workerData } from 'node:worker_threads';
 
+import { createAssetScanner } from './cockpit-assets.ts';
 import { listDecisionFiles } from './cockpit-folder.ts';
 import { createIllustrationIndex } from './index-scan.ts';
 import {
@@ -18,7 +19,7 @@ import {
   resolveServedFile,
 } from './path-policy.ts';
 
-export type WorkerKind = 'index' | 'manifest' | 'media' | 'resolve';
+export type WorkerKind = 'index' | 'manifest' | 'assets' | 'media' | 'resolve';
 
 export interface ScanWorkerData {
   kind: WorkerKind;
@@ -69,6 +70,10 @@ if (data.kind === 'index') {
   void loop(() => index.list(), 'index');
 } else if (data.kind === 'manifest') {
   void loop(() => listDecisionFiles(data.engineeringRoot), 'manifest');
+} else if (data.kind === 'assets') {
+  // カードの資料のfileは数が多くなりうるので、一覧（manifest）とは別のworkerで、ゆっくり走査する
+  const assets = createAssetScanner({ engineeringRoot: data.engineeringRoot });
+  void loop(() => assets.scan(), 'assets');
 } else if (data.kind === 'media') {
   // 外付けHDDは共有ドライブとは別の止まり方をするので、別のworkerで見る
   void loop(() => dataMountsConnected(data.dataRoots), 'media');
