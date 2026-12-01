@@ -1,0 +1,176 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import {
+  buildCockpit,
+  cleanLabel,
+  embedJson,
+  type Item,
+  issueNumberOf,
+  linkFromUrl,
+  parseDecisionBlock,
+  render,
+  situationLines,
+  splitSentences,
+} from './decisions-cockpit.ts';
+
+const item = (over: Partial<Item> = {}): Item => ({
+  number: 175,
+  owner: { name: 'Sapilio' },
+  title: 'SOL-2206 探す・一覧ページを統一',
+  status: 'needs_you',
+  question: {
+    gist: '探すのタイル（PR #2096。CI緑）を実装。見る場所：（http://localhost:41783/#SOL-2206/a.html）。違い2点を決めてほしい。',
+    decisions: [
+      {
+        question: '合わせてよいですか？',
+        replies: [
+          { label: '合わせる（推奨）', recommended: true },
+          { label: '合わせない', recommended: false },
+        ],
+      },
+    ],
+  },
+  ...over,
+});
+
+test('issue番号は、題の先頭 → 現在の作業の題 → 説明の順で決める', () => {
+  assert.equal(issueNumberOf(item()), 2206);
+  const noNo = item({
+    title: 'Threadsの文言',
+    description: '過去の直し SOL-602・639',
+    links: [{ kind: 'dispatch', title: 'SOL-2202（Linear）。直す' }],
+  });
+  assert.equal(issueNumberOf(noNo), 2202);
+});
+
+test('文は括弧の中の「。」で切らず、URLだけを指す文は落とす', () => {
+  assert.deepEqual(splitSentences('A（x。y）です。B。'), ['A（x。y）です。', 'B。']);
+  const { lines } = situationLines(item());
+  assert.deepEqual(lines, ['探すのタイル（PR #2096。CI緑）を実装。', '違い2点を決めてほしい。']);
+});
+
+test('推奨の印は選択肢の名前から外し、足りない情報は未記入で出す', () => {
+  assert.equal(cleanLabel('合わせる（推奨）'), '合わせる');
+  assert.equal(cleanLabel('待つ (recommended)'), '待つ');
+  const data = buildCockpit([{ item: item(), events: [] }], new Map(), 0, false);
+  const card = data.decisions[0] as {
+    opts: { n: string; f: string[][]; recommended: boolean }[];
+    cost0: string;
+  };
+  assert.equal(card.cost0, '未記入');
+  assert.deepEqual(
+    card.opts[0]?.f.map((f) => f[1]),
+    ['未記入', '未記入', '未記入'],
+  );
+  assert.equal(card.opts[0]?.recommended, true);
+  assert.equal(data.projects[0]?.n, 'Sapilio');
+});
+
+test('viewerのURLはviewerの相対リンクに、PRはPR番号にする', () => {
+  assert.deepEqual(linkFromUrl('https://viewer.example.com/#SOL-2208/cover4-compare.html'), {
+    label: 'SOL-2208/cover4-compare.html',
+    href: '/#SOL-2208/cover4-compare.html',
+    viewer: true,
+  });
+  assert.equal(linkFromUrl('https://github.com/example/product/pull/2103')?.label, 'PR #2103');
+});
+
+test('JSONは<script>を閉じない形で埋め込む', () => {
+  assert.throws(() => render('<script></script>', buildCockpit([], new Map(), 0, true)));
+  assert.ok(!embedJson({ a: '</script>' }).includes('</script>'));
+});
+
+const BLOCK = `PRをmergeしてよいですか？
+
+決めないと: 公開が1週間遅れる
+状況: 書影を作り直す。
+4案を比べた。
+選択肢:
+1 | 絞る | 2案だけ残す | 費用: 0円 | 期間: 1日 | リスク: 低
+2 | 全部残す | 費用: 3万円 | 期間: 5日
+推奨: 1 | 早くて安い
+資料: 比較 | https://viewer.example.com/#SOL-2208/cover4-compare.html
+資料: PR | https://github.com/example/product/pull/2103
+`;
+
+test('書式のブロックを読む。書式が無ければnull、壊れていれば投げる', () => {
+  const block = parseDecisionBlock(BLOCK);
+  assert.equal(block?.cost0, '公開が1週間遅れる');
+  assert.deepEqual(block?.situation, ['書影を作り直す。', '4案を比べた。']);
+  assert.equal(block?.options[0]?.d, '2案だけ残す');
+  assert.deepEqual(block?.options[1]?.f, { 費用: '3万円', 期間: '5日' });
+  assert.deepEqual(block?.rec, { k: 0, why: '早くて安い' });
+  assert.equal(block?.links.length, 2);
+  assert.equal(parseDecisionBlock('ただの文章です。\n\n- はい\n- いいえ'), null);
+  assert.throws(() => parseDecisionBlock('選択肢:\n1 | 一つだけ'));
+  assert.throws(() => parseDecisionBlock('選択肢:\n1 | a\n2 | b\n推奨: 3 | x'));
+  assert.throws(() => parseDecisionBlock('選択肢:\n1 | a\n3 | b'));
+});
+
+const withBlock = (text: string) => ({
+  item: item({
+    question: {
+      gist: 'g',
+      decisions: [
+        {
+          question: 'どうしますか？',
+          replies: [
+            { label: '絞る', recommended: false },
+            { label: '全部残す', recommended: false },
+          ],
+        },
+      ],
+    },
+  }),
+  events: [{ id: 'e1', kind: 'commented', at: 1, data: { text, ask: {} } }],
+});
+
+test('書式があれば未記入を出さず、持ち主botで分け、Waitingは出さない', () => {
+  const warnings: string[] = [];
+  const waiting = {
+    ...withBlock(BLOCK),
+    item: { ...withBlock(BLOCK).item, number: 9, status: 'waiting' },
+  };
+  const data = buildCockpit([withBlock(BLOCK), waiting], new Map(), 0, true, (m) =>
+    warnings.push(m),
+  );
+  assert.equal(data.decisions.length, 1);
+  const card = data.decisions[0] as {
+    cost0: string;
+    ctx: string[];
+    opts: { n: string; rec: string; recommended: boolean; f: string[][] }[];
+  };
+  assert.equal(card.cost0, '公開が1週間遅れる');
+  assert.deepEqual(card.ctx, ['書影を作り直す。', '4案を比べた。']);
+  assert.equal(card.opts[0]?.rec, '早くて安い');
+  assert.deepEqual(
+    card.opts[0]?.f.map((f) => f[1]),
+    ['0円', '1日', '低'],
+  );
+  assert.deepEqual(
+    card.opts[1]?.f.map((f) => f[1]),
+    ['3万円', '5日', '未記入'],
+  );
+  assert.deepEqual(warnings, []);
+  assert.equal(data.projects.length, 1);
+});
+
+test('書式が壊れていれば画面は未記入にフォールバックし、標準エラー向けに警告する', () => {
+  const warnings: string[] = [];
+  const data = buildCockpit(
+    [withBlock('選択肢:\n1 | 絞る\n推奨: 9 | x')],
+    new Map(),
+    0,
+    true,
+    (m) => warnings.push(m),
+  );
+  const card = data.decisions[0] as { cost0: string; opts: { n: string }[] };
+  assert.equal(card.cost0, '未記入');
+  assert.deepEqual(
+    card.opts.map((o) => o.n),
+    ['絞る', '全部残す'],
+  );
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0] as string, /item 175/);
+});

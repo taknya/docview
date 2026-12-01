@@ -1,0 +1,100 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Decisions</title>
+<style>
+[hidden]{display:none!important}
+:root{--bg:#f6f6f4;--pane:#fff;--ink:#151515;--sub:#6b6b66;--line:#e4e4df;--soft:#efefeb;--amber:#b4540a;--amberbg:#fdf1e4;--green:#17803d;--greenbg:#e8f5ec;--red:#b3261e}
+@media(prefers-color-scheme:dark){:root{--bg:#0f0f0f;--pane:#181818;--ink:#f2f2ef;--sub:#9a9a94;--line:#2c2c2a;--soft:#222220;--amber:#f0a35e;--amberbg:#2a2014;--green:#4cc27a;--greenbg:#14261b;--red:#ff8a80}}
+*{box-sizing:border-box}html,body{height:100%}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 -apple-system,"Hiragino Sans","Noto Sans JP",sans-serif;-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;cursor:pointer}
+.app{display:grid;grid-template-columns:260px minmax(0,1fr);min-height:100%}main,.card,.opt,.qi{min-width:0;overflow-wrap:anywhere}.lnk{overflow-wrap:anywhere;max-width:100%}.nm,.ds{min-width:0}
+@media(max-width:860px){.app{grid-template-columns:minmax(0,1fr)}.rail{position:static!important;height:auto!important;border-right:0!important;border-bottom:1px solid var(--line)}.rail .issues{display:none}}
+.rail{position:sticky;top:0;height:100vh;overflow:auto;border-right:1px solid var(--line);padding:18px 14px;background:var(--pane)}
+.brand{font-weight:800;font-size:17px;letter-spacing:-.01em;padding:0 8px 14px}.brand small{display:block;font-weight:500;color:var(--sub);font-size:12px;letter-spacing:0}
+.proj{margin:2px 0}.pbtn{width:100%;display:flex;justify-content:space-between;align-items:center;border:0;background:transparent;padding:8px;border-radius:8px;font-weight:700;text-align:left}.pbtn:hover,.pbtn.on{background:var(--soft)}
+.badge{min-width:22px;text-align:center;border-radius:999px;padding:0 7px;font-size:12px;font-weight:800;background:var(--ink);color:var(--bg)}.badge.z{background:var(--soft);color:var(--sub)}
+.issues{margin:2px 0 8px 8px;border-left:2px solid var(--line)}.ibtn{width:100%;display:flex;justify-content:space-between;border:0;background:transparent;padding:5px 10px;font-size:13.5px;color:var(--sub);text-align:left;border-radius:0 6px 6px 0}.ibtn:hover,.ibtn.on{color:var(--ink);background:var(--soft)}
+.rail h6{margin:16px 8px 4px;font-size:11px;letter-spacing:.06em;color:var(--sub);text-transform:uppercase}
+main{padding:22px clamp(14px,4vw,40px) 80px;max-width:980px;width:100%}
+.top{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.top h1{margin:0;font-size:24px;letter-spacing:-.02em}.top p{margin:2px 0 0;color:var(--sub);font-size:14px}
+.tabs{display:flex;gap:4px;background:var(--soft);border-radius:10px;padding:3px}.tabs button{border:0;background:transparent;padding:5px 12px;border-radius:8px;font-weight:700;font-size:13.5px;color:var(--sub)}.tabs button.on{background:var(--pane);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.08)}
+.sample{font-size:12px;color:var(--sub);margin-bottom:14px}
+.card{background:var(--pane);border:1px solid var(--line);border-radius:18px;padding:22px clamp(16px,3vw,28px);box-shadow:0 1px 0 rgba(0,0,0,.03),0 12px 30px -18px rgba(0,0,0,.25)}
+.crumb{display:flex;gap:6px;flex-wrap:wrap;align-items:center;font-size:13px;color:var(--sub)}.crumb b{color:var(--ink)}.crumb .sep{opacity:.5}
+.urg{font-size:12px;font-weight:800;border-radius:999px;padding:1px 10px;background:var(--amberbg);color:var(--amber)}
+.q{font-size:clamp(21px,3.2vw,28px);line-height:1.3;letter-spacing:-.02em;font-weight:800;margin:10px 0 10px}
+.ctx{font-size:15.5px;margin:0 0 4px;max-width:70ch}.cost0{margin:10px 0 0;font-size:13.5px;color:var(--amber);font-weight:700}
+.opts{display:grid;gap:10px;margin:18px 0 12px}
+.opt{display:grid;grid-template-columns:auto 1fr auto;gap:4px 14px;align-items:center;border:1.5px solid var(--line);border-radius:14px;padding:14px 16px;background:var(--pane);text-align:left;transition:.12s}
+.opt:hover{border-color:var(--ink)}.opt.rec{border-color:var(--green);background:var(--greenbg)}
+.key{grid-row:1/3;width:26px;height:26px;border-radius:7px;background:var(--soft);display:grid;place-items:center;font-weight:800;font-size:13px;color:var(--sub)}
+.opt .nm{font-weight:800;font-size:16px}.opt .ds{grid-column:2;font-size:14px;color:var(--sub)}
+.opt .rt{grid-row:1/3;grid-column:3;text-align:right}.go{display:inline-block;border-radius:9px;background:var(--ink);color:var(--bg);font-weight:800;font-size:13.5px;padding:6px 14px}
+.recmark{font-size:12px;font-weight:800;color:var(--green);display:block;margin-bottom:4px}
+.facts{grid-column:2/4;display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}.fact{font-size:12.5px;border-radius:7px;background:var(--soft);padding:1px 8px}.fact b{font-weight:800}.fact.nil{background:transparent;border:1px dashed var(--line);color:var(--sub)}.ghost.copy{border-color:var(--ink)}.cp{font-size:13.5px;border:1px dashed var(--line);border-radius:8px;padding:4px 10px;margin:8px 0 0;display:flex;gap:10px;align-items:center;flex-wrap:wrap}.cp code{font:inherit;font-weight:700;word-break:break-all}.nil{color:var(--sub)}.dp .lnk:hover{border-color:var(--ink)}.dp .hist{font-size:13px;color:var(--sub)}
+.thumbs{display:flex;gap:6px;grid-column:2/4;margin-top:6px}.th{width:46px;height:60px;border-radius:5px;position:relative;overflow:hidden;font-size:8px;color:#fff;font-weight:800;display:flex;align-items:flex-end;padding:3px;line-height:1.1}
+.row2{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:6px}.ghost{border:1.5px solid var(--line);background:transparent;border-radius:9px;padding:6px 12px;font-weight:700;font-size:13.5px}.ghost:hover{border-color:var(--ink)}
+.kbd{font-size:12px;color:var(--sub)}.kbd kbd{border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:0 5px;font:inherit;font-size:11.5px}
+.next{margin-top:22px}.next h3{font-size:13px;color:var(--sub);margin:0 0 8px;font-weight:700}
+.qi{display:flex;gap:10px;align-items:center;flex-wrap:wrap;border:1px solid var(--line);border-radius:12px;background:var(--pane);padding:10px 14px;margin-bottom:6px;width:100%;text-align:left}.qi:hover{border-color:var(--ink)}.qi .t{font-weight:700;flex:1;min-width:min(100%,220px)}.qi .p{font-size:12.5px;color:var(--sub);white-space:nowrap}
+.done{border:1px solid var(--line);border-radius:14px;background:var(--pane);padding:12px 16px;margin-bottom:8px}.done .h{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.done .a{font-weight:800}.done .m{font-size:12.5px;color:var(--sub)}
+.eff{margin:8px 0 0;padding:0;list-style:none;font-size:13px}.eff li{padding-left:18px;position:relative;color:var(--sub)}.eff li:before{content:"✓";position:absolute;left:0;color:var(--green);font-weight:800}
+.empty{text-align:center;padding:60px 10px;color:var(--sub)}.empty b{display:block;font-size:20px;color:var(--ink);margin-bottom:4px}
+.toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);flex-wrap:wrap;justify-content:center;width:max-content;background:var(--ink);color:var(--bg);border-radius:12px;padding:10px 16px;font-weight:700;font-size:14px;display:flex;gap:14px;align-items:center;box-shadow:0 10px 30px rgba(0,0,0,.35);z-index:30;max-width:92vw}.toast button{border:0;background:transparent;color:inherit;text-decoration:underline;font-weight:800}
+.drawer{position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:20;display:flex;justify-content:flex-end}.dp{width:min(640px,100%);background:var(--pane);height:100%;overflow:auto;padding:22px 24px 60px}
+.dp h2{font-size:21px;margin:8px 0 12px;letter-spacing:-.01em}.dp h4{margin:20px 0 6px;font-size:13px;color:var(--sub);letter-spacing:.04em}.dp table{border-collapse:collapse;width:100%;font-size:14px}.dp th,.dp td{border-bottom:1px solid var(--line);padding:7px 8px;text-align:left;vertical-align:top}.dp th{color:var(--sub);font-weight:700;width:96px}
+.dp ul{margin:4px 0;padding-left:20px}.lnk{display:inline-block;border:1px solid var(--line);border-radius:8px;padding:2px 10px;margin:2px 4px 2px 0;font-size:13px;color:var(--ink);text-decoration:none}
+@media(max-width:600px){.opt{grid-template-columns:1fr}.key{display:none}.opt .rt{grid-row:auto;grid-column:1;text-align:left;margin-top:6px}.opt .ds,.facts,.thumbs{grid-column:1}.go{display:block;text-align:center;padding:9px}}
+.x{float:right;border:0;background:var(--soft);border-radius:8px;width:32px;height:32px;font-size:18px}
+</style></head><body>
+<div class="app">
+<aside class="rail"><div class="brand">Decisions<small>決めるべきことだけ</small></div><div id="projs"></div><h6>見る</h6><button class="pbtn" id="goDone"><span>決定の記録</span><span class="badge z" id="nDone">0</span></button></aside>
+<main>
+<div class="top"><div><h1 id="h1">今日、決めること</h1><p id="sub"></p></div><div class="tabs"><button class="on" id="tq">未決</button><button id="tl">決定済</button></div></div>
+<div class="sample" id="src"></div>
+<div id="view"></div>
+</main></div>
+<div class="drawer" id="drawer" hidden></div><div class="toast" id="toast" hidden></div>
+<script>
+const DATA=/*COCKPIT_DATA*/null;
+const P=DATA.projects.map(p=>({id:p.id,n:p.n,issues:p.issues.map(i=>({id:i.id,n:i.n,no:i.no,url:i.url}))}));
+const D=DATA.decisions;
+const esc=t=>String(t??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const nil=v=>v==='未記入';
+const S={sel:null,sub:'all',proj:'all',tab:'q',done:[]};let undoT=null;
+try{S.done=JSON.parse(localStorage.getItem('decisions.done.'+DATA.generatedAt)||'[]').filter(x=>D.find(d=>d.id===x.id))}catch(e){}
+const save=()=>{try{localStorage.setItem('decisions.done.'+DATA.generatedAt,JSON.stringify(S.done))}catch(e){}};
+const $=s=>document.querySelector(s),pend=()=>D.filter(d=>!S.done.find(x=>x.id===d.id)),vis=()=>pend().filter(d=>(S.proj==='all'||d.p===S.proj)&&(S.sub==='all'||d.i===S.sub));
+const PN=id=>P.find(p=>p.id===id).n,IS=(p,i)=>P.find(x=>x.id===p).issues.find(x=>x.id===i);
+const copyText=(d,k)=>`${d.item} は ${d.opts[k].n} で`;
+const fmt=t=>{const x=new Date(t);return `${x.getMonth()+1}/${x.getDate()} ${String(x.getHours()).padStart(2,'0')}:${String(x.getMinutes()).padStart(2,'0')}`};
+const lnk=l=>`<a class="lnk" href="${esc(l.href)}" ${l.viewer?'target="_top"':'target="_blank" rel="noopener"'}>${esc(l.label)} ↗</a>`;
+function copy(text,done){const ok=()=>done&&done(true);if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(text).then(ok,()=>fb())}else fb();function fb(){const a=document.createElement('textarea');a.value=text;a.style.position='fixed';a.style.opacity=0;document.body.appendChild(a);a.select();let r=false;try{r=document.execCommand('copy')}catch(e){}a.remove();done&&done(r)}}
+function rail(){const pp=pend();$('#projs').innerHTML=`<div class="proj"><button class="pbtn ${S.proj==='all'?'on':''}" data-p="all"><span>すべて</span><span class="badge ${pp.length?'':'z'}">${pp.length}</span></button></div>`+P.map(p=>{const n=pp.filter(d=>d.p===p.id).length;return `<div class="proj"><button class="pbtn ${S.proj===p.id&&S.sub==='all'?'on':''}" data-p="${p.id}"><span>${esc(p.n)}</span><span class="badge ${n?'':'z'}">${n}</span></button><div class="issues">${p.issues.map(i=>{const k=pp.filter(d=>d.i===i.id).length;return `<button class="ibtn ${S.sub===i.id?'on':''}" data-p="${p.id}" data-i="${esc(i.id)}"><span>${esc(i.n)} <small style="opacity:.6">${esc(i.no)}</small></span><span>${k||'✓'}</span></button>`}).join('')}</div></div>`}).join('');
+$('#nDone').textContent=S.done.length;document.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>{S.proj=b.dataset.p;S.sub=b.dataset.i||'all';S.tab='q';S.sel=null;draw()})}
+function opt(o,k){const nm=esc(o.n);return `<button class="opt ${o.recommended?'rec':''}" data-k="${k}"><span class="key">${k+1}</span><span class="nm">${o.recommended?'<span class="recmark">★ 推奨</span>':''}${nm}</span><span class="rt"><span class="go">これで決める</span></span><span class="ds">${o.recommended?`<b style="color:var(--green)">推奨の理由：</b>${nil(o.rec)?'<span class="nil">未記入</span>':esc(o.rec)}`:''}${o.d?esc(o.d):''}</span><span class="facts">${o.f.map(f=>`<span class="fact ${nil(f[1])?'nil':''}"><b>${esc(f[0])}</b> ${esc(f[1])}</span>`).join('')}</span></button>`}
+function card(d){const is=IS(d.p,d.i),sib=D.filter(x=>x.i===d.i),dn=sib.filter(x=>S.done.find(y=>y.id===x.id)).length;
+return `<div class="card"><div class="crumb"><b>${esc(PN(d.p))}</b><span class="sep">›</span><span>${esc(is.n)}</span><span class="sep">·</span><span>${esc(is.no)}</span><span class="sep">·</span><span>item ${d.item}</span><span class="sep">·</span><span>この案件の決定 ${sib.length}件中 ${dn}件済み</span>${d.urg?`<span class="urg">${esc(d.urg)}</span>`:''}</div>
+<h2 class="q">${esc(d.q)}</h2>${d.ctx.map(c=>`<p class="ctx">${esc(c)}</p>`).join('')}${d.detail.links.length?`<p class="ctx" style="font-size:13px;color:var(--sub)">資料：${d.detail.links.slice(0,4).map(lnk).join('')}</p>`:''}<p class="cost0 ${nil(d.cost0)?'nil':''}" style="${nil(d.cost0)?'font-weight:500':''}">決めないと：${esc(d.cost0)}</p>
+<div class="opts">${d.opts.map(opt).join('')}</div>
+<div class="row2"><button class="ghost" id="det">詳細を見る（根拠・比較表・資料）</button><button class="ghost" id="hold">保留する</button><span class="kbd"><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd>で決める　<kbd>D</kbd>詳細</span></div></div>`}
+function draw(){rail();const v=vis(),pp=pend();$('#tq').classList.toggle('on',S.tab==='q');$('#tl').classList.toggle('on',S.tab==='l');
+$('#src').textContent=`出典：${DATA.source}　取得：${fmt(DATA.generatedAt)}${DATA.linear==='ok'?'':'　（Linearを取得できず、標題・projectは未取得）'}　※決めた内容は、まだitemへ書き戻されません。コピーして貼ってください`;
+if(S.tab==='l'){$('#h1').textContent='決定の記録';$('#sub').textContent=S.done.length?`${S.done.length}件（この画面で決めたもの。itemへは未反映）`:'まだありません';$('#view').innerHTML=S.done.length?S.done.map(x=>{const d=D.find(y=>y.id===x.id);const t=copyText(d,x.k);return `<div class="done"><div class="h"><span class="a">${esc(d.opts[x.k].n)}</span></div><div class="m">${esc(d.q)}（${esc(PN(d.p))} › ${esc(IS(d.p,d.i).n)}）・item ${d.item}</div><div class="cp"><code>${esc(t)}</code><button class="ghost copy" data-cp="${esc(x.id)}">コピー</button></div><div class="row2"><button class="ghost" data-undo="${esc(x.id)}">取り消す</button></div></div>`}).join(''):'<div class="empty"><b>決定の記録はありません</b>決めると、ここに残ります。</div>';document.querySelectorAll('[data-undo]').forEach(b=>b.onclick=()=>{S.done=S.done.filter(x=>x.id!==b.dataset.undo);save();draw()});document.querySelectorAll('[data-cp]').forEach(b=>b.onclick=()=>{const x=S.done.find(y=>y.id===b.dataset.cp);copy(copyText(D.find(y=>y.id===x.id),x.k),r=>{b.textContent=r?'コピーしました':'コピーできません'})});return}
+$('#h1').textContent=S.proj==='all'?'今日、決めること':PN(S.proj)+(S.sub!=='all'?' › '+IS(S.proj,S.sub).n:'');
+$('#sub').textContent=v.length?`${v.length}件（全体で未決 ${pp.length}件）`:'';
+if(!v.length){$('#view').innerHTML=`<div class="empty"><b>決めることは、ありません</b>${pp.length?`ほかの案件に ${pp.length}件あります。`:'Needs youのitemは、すべて決まりました。'}</div>`;return}
+if(!S.sel||!v.find(d=>d.id===S.sel))S.sel=v[0].id;const d=D.find(x=>x.id===S.sel);
+$('#view').innerHTML=card(d)+(v.length>1?`<div class="next"><h3>このあと（${v.length-1}件）</h3>${v.filter(x=>x.id!==d.id).map(x=>`<button class="qi" data-s="${esc(x.id)}"><span class="t">${esc(x.q)}</span><span class="p">${esc(PN(x.p))} › ${esc(IS(x.p,x.i).n)}</span></button>`).join('')}</div>`:'');
+document.querySelectorAll('.opt').forEach(b=>b.onclick=()=>decide(d.id,+b.dataset.k));$('#det').onclick=()=>detail(d);$('#hold').onclick=()=>toast('保留にしました（itemには何も書き込まれません）');document.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{S.sel=b.dataset.s;draw();scrollTo(0,0)})}
+function decide(id,k){S.done.push({id,k});save();S.sel=null;const d=D.find(x=>x.id===id);draw();scrollTo(0,0);const t=copyText(d,k);toast(`決めました：${esc(d.opts[k].n)}`,()=>{S.done=S.done.filter(x=>x.id!==id);save();S.sel=id;draw()},t)}
+function toast(t,undo,cp){const e=$('#toast');e.hidden=false;e.innerHTML=`<span>${t}</span>${cp?`<code style="font:inherit;opacity:.85">${esc(cp)}</code><button id="cpb">コピー</button>`:''}${undo?'<button id="u">取り消す</button>':''}`;if(undo)$('#u').onclick=()=>{undo();e.hidden=true};if(cp)$('#cpb').onclick=()=>copy(cp,r=>{$('#cpb').textContent=r?'コピーしました':'コピーできません'});clearTimeout(undoT);undoT=setTimeout(()=>e.hidden=true,cp?20000:8000)}
+function detail(d){const e=$('#drawer'),x=d.detail,any=d.opts.some(o=>o.f.some(f=>!nil(f[1])));e.hidden=false;
+e.innerHTML=`<div class="dp"><button class="x" id="cl" aria-label="閉じる">×</button><div class="crumb"><b>${esc(PN(d.p))}</b><span class="sep">›</span>${esc(IS(d.p,d.i).n)}・${esc(IS(d.p,d.i).no)}・item ${d.item}</div><h2>${esc(d.q)}</h2><h4>背景（itemの質問文）</h4><p>${esc(x.bg).replace(/\n/g,'<br>')||'<span class="nil">未記入</span>'}</p><h4>この件が終わる条件（item）</h4><p>${esc(x.done)||'<span class="nil">未記入</span>'}</p>
+<h4>比較</h4>${any?`<table><tr><th></th>${d.opts.map((o,k)=>`<th>${k+1}</th>`).join('')}</tr>${['費用','期間','リスク'].map((r,j)=>`<tr><th>${r}</th>${d.opts.map(o=>`<td class="${nil(o.f[j][1])?'nil':''}">${esc(o.f[j][1])}</td>`).join('')}</tr>`).join('')}</table>`:`<p class="nil">選択肢ごとの費用・期間・リスクは、itemに未記入です。</p>`}<p style="font-size:12.5px;color:var(--sub);margin:6px 0 0">${d.opts.map((o,k)=>`${k+1}＝${esc(o.n)}${o.recommended?'（推奨）':''}`).join('　')}</p>
+<h4>資料・実物</h4>${x.links.length?x.links.map(lnk).join(''):'<span class="nil">リンクなし</span>'}
+<h4>itemの説明</h4><p>${esc(x.desc).replace(/\n/g,'<br>')||'<span class="nil">未記入</span>'}</p>
+<h4>経緯（item）</h4><ul class="hist">${x.hist.map(h=>`<li>${fmt(h.at)}　${esc(h.text)}</li>`).join('')||'<li class="nil">なし</li>'}</ul></div>`;$('#cl').onclick=()=>e.hidden=true;e.onclick=ev=>{if(ev.target===e)e.hidden=true}}
+$('#tq').onclick=()=>{S.tab='q';draw()};$('#tl').onclick=$('#goDone').onclick=()=>{S.tab='l';draw()};
+addEventListener('keydown',e=>{if(e.target.tagName==='INPUT'||e.metaKey||e.ctrlKey)return;if(!$('#drawer').hidden&&e.key==='Escape'){$('#drawer').hidden=true;return}if(S.tab!=='q'||!$('#drawer').hidden)return;const d=D.find(x=>x.id===S.sel);if(!d)return;if(['1','2','3'].includes(e.key)&&d.opts[+e.key-1])decide(d.id,+e.key-1);if(e.key==='d')detail(d)});
+draw();
+</script></body></html>
