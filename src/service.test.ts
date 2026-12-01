@@ -11,6 +11,7 @@ import {
   realpathSync,
   rmSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -308,6 +309,50 @@ test('runtime serverはGoogle Drive上のissueとprojectのHTMLを変更せず�
   assert.equal((await fetch(`http://127.0.0.1:${port}/SOL-1/misplaced.html`)).status, 404);
 });
 
+test('runtime serverはコックピットの置き場の一覧を返し、決定カードのJSONと実物をそのまま配る', async (t) => {
+  const { engineeringRoot, writeUnder } = setup(t);
+  const cockpit = path.join(engineeringRoot, 'Projects', 'P-SOL-15');
+  const writeProject = (file: string, body: string) => writeUnder(cockpit, file, body);
+  const port = await startRuntime(
+    t,
+    path.join(import.meta.dirname, 'runtime-server.ts'),
+    engineeringRoot,
+  );
+  const manifest = async () =>
+    (await (await fetch(`http://127.0.0.1:${port}/__cockpit/manifest`)).json()) as {
+      files: { name: string; size: number; mtimeMs: number }[];
+    };
+
+  // 置き場がまだ無くても、空の一覧を返す
+  assert.deepEqual((await manifest()).files, []);
+
+  writeProject('decisions/sapilio-1.json', '{"item":1}');
+  writeProject('decisions/.hidden.json', '{}');
+  writeProject('decisions/memo.txt', 'x');
+  writeProject('assets/spec.html', '<p>spec</p>');
+  const first = await manifest();
+  assert.deepEqual(
+    first.files.map((f) => f.name),
+    ['sapilio-1.json'],
+  );
+
+  // 保存し直すだけで、一覧が変わる（画面はこれで更新を知る）
+  writeProject('decisions/sapilio-1.json', '{"item":1,"ask":"changed"}');
+  utimesSync(
+    path.join(cockpit, 'decisions', 'sapilio-1.json'),
+    new Date(Date.now() + 5000),
+    new Date(Date.now() + 5000),
+  );
+  const second = await manifest();
+  assert.notDeepEqual(second.files, first.files);
+
+  // 決定カードのJSONと実物は、既存の配信（path policy）で読める
+  const card = await fetch(`http://127.0.0.1:${port}/P-SOL-15/decisions/sapilio-1.json`);
+  assert.equal(card.status, 200);
+  assert.match(card.headers.get('content-type') ?? '', /application\/json/);
+  assert.equal((await fetch(`http://127.0.0.1:${port}/P-SOL-15/assets/spec.html`)).status, 200);
+});
+
 test('installはruntimeのfileだけをcopyし、copyした先で単独に起動できる', async (t) => {
   const { localState, engineeringRoot, write } = setup(t);
   const body = '<!doctype html><p>installed</p>';
@@ -321,6 +366,8 @@ test('installはruntimeのfileだけをcopyし、copyした先で単独に起動
   });
   assert.equal(installed.activated, true);
   assert.deepEqual(readdirSync(installed.runtimeDirectory).sort(), [
+    'cockpit-folder.ts',
+    'cockpit-model.js',
     'index-scan.ts',
     'issue-titles.ts',
     'manifest.json',
@@ -343,6 +390,8 @@ test('installはruntimeのfileだけをcopyし、copyした先で単独に起動
   assert.equal(viewer.status, 200);
   assert.equal((await fetch(`http://127.0.0.1:${port}/__index.json`)).status, 200);
   assert.equal((await fetch(`http://127.0.0.1:${port}/__viewer/model.js`)).status, 200);
+  assert.equal((await fetch(`http://127.0.0.1:${port}/__cockpit/model.js`)).status, 200);
+  assert.equal((await fetch(`http://127.0.0.1:${port}/__cockpit/manifest`)).status, 200);
 });
 
 test('runtime serverの入口はビューアで、一覧は`/__index.json`、画面の部品は`/__viewer/model.js`で返す', async (t) => {

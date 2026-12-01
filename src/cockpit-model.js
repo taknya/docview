@@ -1,0 +1,228 @@
+// コックピット（Agent Cockpit）の、画面に依らない部分。決定カードのJSONの検証と、変更の判定。
+// ブラウザがそのまま読む（`/__cockpit/model.js`）ので、標準のJavaScriptだけで書く。型は`cockpit-model.d.ts`。
+//
+// 検証の方針：足りない項目は出さない（補わない・捏造しない）。必須の項目が欠ける・型が違うfileは、
+// カードにせず、理由つきの「読めないfile」として返す。
+
+/** 実物（see）・画像に使える形：コックピットの置き場の中（`assets/…`）か、viewerのパス（/SOL-N/… /P-SOL-N/…） */
+const SOURCE_PATH = /^(?:assets\/|\/(?:P-)?SOL-[1-9][0-9]*\/)[^\s"'<>\\]+$/;
+const IMAGE_EXT = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.avif']);
+const HTML_EXT = new Set(['.html', '.htm']);
+const RISKS = ['low', 'mid', 'high'];
+/** コックピットの置き場（相対パスの基準） */
+export const COCKPIT_BASE = '/P-SOL-15/';
+
+class Invalid extends Error {}
+
+function fail(path, message) {
+  throw new Invalid(`${path}: ${message}`);
+}
+
+function text(value, path, { required = false } = {}) {
+  if (value === undefined || value === null) {
+    if (required) fail(path, '必須です');
+    return undefined;
+  }
+  if (typeof value !== 'string') fail(path, '文字列ではありません');
+  const trimmed = value.trim();
+  if (!trimmed) {
+    if (required) fail(path, '空です');
+    return undefined;
+  }
+  return trimmed;
+}
+
+function textList(value, path) {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value)) fail(path, '配列ではありません');
+  return value.map((v, i) => text(v, `${path}[${i}]`, { required: true }));
+}
+
+function extensionOf(source) {
+  const name = source.split(/[?#]/)[0].split('/').pop() ?? '';
+  const dot = name.lastIndexOf('.');
+  return dot < 0 ? '' : name.slice(dot).toLowerCase();
+}
+
+/**
+ * 参照するfile（画像・SVG・HTML）を、配信するURLとその種類に直す。
+ * 許すのは置き場の中（`assets/…`）とviewerのパスだけ。`..`・外部URL・script等は受けない。
+ */
+export function resolveSource(source) {
+  if (typeof source !== 'string' || !SOURCE_PATH.test(source)) return null;
+  if (source.split(/[?#]/)[0].split('/').includes('..')) return null;
+  const ext = extensionOf(source);
+  const kind = IMAGE_EXT.has(ext) ? 'image' : ext === '.svg' ? 'svg' : HTML_EXT.has(ext) ? 'html' : null;
+  if (!kind) return null;
+  return { kind, url: source.startsWith('/') ? source : `${COCKPIT_BASE}${source}` };
+}
+
+function imageSource(value, path) {
+  const source = text(value, path);
+  if (source === undefined) return undefined;
+  const resolved = resolveSource(source);
+  if (!resolved || resolved.kind === 'html')
+    fail(path, '画像（png/jpg/webp/gif/avif）かSVGの、assets/…かviewerのパスだけです');
+  return resolved;
+}
+
+/**
+ * 資料リンク。viewerの`/#SOL-N/ファイル`は、issueのフォルダ直下のファイルだけが開ける（サブフォルダの中は
+ * Page not foundになる）ので、サブフォルダのファイルは直接のURL（/SOL-N/サブフォルダ/ファイル）で指す。
+ */
+function linkHref(value, path) {
+  const href = text(value, path, { required: true });
+  const direct = /^\/(?:P-)?SOL-[1-9][0-9]*\/[^\s"'<>\\]+$/;
+  const viewerTop = /^\/#(?:P-)?SOL-[1-9][0-9]*\/[^\s"'<>\\/]+$/;
+  if (/^https?:\/\/\S+$/.test(href) || viewerTop.test(href)) return href;
+  if (direct.test(href) && !href.split(/[?#]/)[0].split('/').includes('..')) return href;
+  if (/^\/#(?:P-)?SOL-[1-9][0-9]*\/[^\s]+\//.test(href))
+    fail(path, 'サブフォルダのファイルは、/#SOL-N/… ではなく直接のURL（/SOL-N/サブフォルダ/ファイル）で指します');
+  return fail(path, 'http(s)のURL、/SOL-N/…の直接URL、または直下のファイルの/#SOL-N/ファイルだけです');
+}
+
+function option(raw, index, path) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) fail(path, 'オブジェクトではありません');
+  const risk = text(raw.risk, `${path}.risk`);
+  if (risk !== undefined && !RISKS.includes(risk)) fail(`${path}.risk`, 'low / mid / high のどれかです');
+  let effort;
+  if (raw.effort !== undefined && raw.effort !== null) {
+    if (typeof raw.effort !== 'number' || !Number.isFinite(raw.effort) || raw.effort < 0)
+      fail(`${path}.effort`, '0以上の数値ではありません');
+    effort = raw.effort;
+  }
+  return {
+    n: index + 1,
+    name: text(raw.name, `${path}.name`, { required: true }),
+    desc: text(raw.desc, `${path}.desc`),
+    cost: text(raw.cost, `${path}.cost`),
+    time: text(raw.time, `${path}.time`),
+    risk,
+    effort,
+    pros: textList(raw.pros, `${path}.pros`),
+    cons: textList(raw.cons, `${path}.cons`),
+    image: imageSource(raw.image, `${path}.image`),
+  };
+}
+
+function seeEntry(raw, path) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) fail(path, 'オブジェクトではありません');
+  const name = text(raw.name, `${path}.name`, { required: true });
+  const src = text(raw.src, `${path}.src`, { required: true });
+  const resolved = resolveSource(src);
+  if (!resolved) fail(`${path}.src`, '画像・SVG・HTMLの、assets/…かviewerのパスだけです');
+  return {
+    name,
+    kind: resolved.kind,
+    url: resolved.url,
+    tag: text(raw.tag, `${path}.tag`),
+    // 画像・SVG自身がサムネイル。HTMLは、画像を別に指したときだけサムネイルを出す
+    thumb: resolved.kind === 'html' ? imageSource(raw.image, `${path}.image`) : { kind: resolved.kind, url: resolved.url },
+  };
+}
+
+/** decisions/のfile名（拡張子なし）。カードのid */
+export function idFromFileName(fileName) {
+  return fileName.replace(/\.json$/i, '');
+}
+
+/**
+ * decisions/*.jsonの中身を検証して、カードにする。
+ * 戻り値：{ ok: true, card } か { ok: false, error }（error＝読めない理由）
+ */
+export function parseDecision(source, fileName) {
+  try {
+    let raw;
+    try {
+      raw = JSON.parse(source);
+    } catch {
+      fail('(file)', 'JSONとして読めません');
+    }
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) fail('(file)', 'オブジェクトではありません');
+    if (!Number.isSafeInteger(raw.item) || raw.item <= 0) fail('item', 'Orcaのitem番号（正の整数）が要ります');
+    const issueRaw = raw.issue;
+    if (!issueRaw || typeof issueRaw !== 'object') fail('issue', '必須です（{ no, title?, url? }）');
+    const no = text(issueRaw.no, 'issue.no', { required: true });
+    if (!/^SOL-[1-9][0-9]*$/.test(no)) fail('issue.no', 'SOL-N の形ではありません');
+    const issueUrl = text(issueRaw.url, 'issue.url');
+    if (issueUrl !== undefined) linkHref(issueUrl, 'issue.url');
+    if (!Array.isArray(raw.options) || raw.options.length < 2)
+      fail('options', '選択肢が2つ以上要ります');
+    if (raw.options.length > 4) fail('options', '選択肢は4つまでです');
+    const options = raw.options.map((o, i) => option(o, i, `options[${i}]`));
+    let recommend;
+    if (raw.recommend !== undefined && raw.recommend !== null) {
+      const k = raw.recommend.option;
+      if (!Number.isInteger(k) || k < 1 || k > options.length)
+        fail('recommend.option', '選択肢の番号（1から）ではありません');
+      recommend = { option: k, why: text(raw.recommend.why, 'recommend.why') };
+    }
+    let since;
+    if (raw.since !== undefined && raw.since !== null) {
+      const t = Date.parse(raw.since);
+      if (typeof raw.since !== 'string' || Number.isNaN(t)) fail('since', '日時（ISO 8601）ではありません');
+      since = t;
+    }
+    const see = Array.isArray(raw.see) ? raw.see.map((s, i) => seeEntry(s, `see[${i}]`)) : [];
+    if (raw.see !== undefined && !Array.isArray(raw.see)) fail('see', '配列ではありません');
+    const links = [];
+    if (raw.links !== undefined && raw.links !== null) {
+      if (!Array.isArray(raw.links)) fail('links', '配列ではありません');
+      raw.links.forEach((l, i) => {
+        links.push({
+          label: text(l?.label, `links[${i}].label`, { required: true }),
+          href: linkHref(l?.href, `links[${i}].href`),
+        });
+      });
+    }
+    return {
+      ok: true,
+      card: {
+        id: idFromFileName(fileName),
+        file: fileName,
+        item: raw.item,
+        owner: text(raw.owner, 'owner', { required: true }),
+        issue: { no, title: text(issueRaw.title, 'issue.title'), url: issueUrl },
+        ask: text(raw.ask, 'ask', { required: true }),
+        context: textList(raw.context, 'context'),
+        ifUndecided: text(raw.ifUndecided, 'ifUndecided'),
+        since,
+        see,
+        changes: textList(raw.changes, 'changes'),
+        options,
+        recommend,
+        links,
+      },
+    };
+  } catch (error) {
+    if (error instanceof Invalid) return { ok: false, error: error.message, file: fileName };
+    throw error;
+  }
+}
+
+/** manifestの内容から、変更の有無を比べるための印。名前・大きさ・更新時刻のどれかが変われば変わる */
+export function signatureOf(manifest) {
+  return (manifest?.files ?? [])
+    .map((f) => `${f.name}:${f.size}:${f.mtimeMs}`)
+    .sort()
+    .join('|');
+}
+
+/** 決定待ちの長い順に並べ、持ち主（owner）ごとのまとまりにする。まとまりの順は、最も長く待つ件がある順 */
+export function groupByOwner(cards) {
+  const sorted = [...cards].sort((a, b) => (a.since ?? Infinity) - (b.since ?? Infinity) || a.item - b.item);
+  const groups = [];
+  for (const card of sorted) {
+    let group = groups.find((g) => g.owner === card.owner);
+    if (!group) groups.push((group = { owner: card.owner, cards: [] }));
+    group.cards.push(card);
+  }
+  return groups;
+}
+
+/** 「決定待ち N日」の表示。日時が無ければ空 */
+export function waitingLabel(since, now) {
+  if (since === undefined) return '';
+  const days = Math.floor((now - since) / 86_400_000);
+  return days <= 0 ? '今日から待ち' : `決定待ち ${days}日`;
+}

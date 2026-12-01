@@ -5,6 +5,7 @@ import { createReadStream, readFileSync, statSync } from 'node:fs';
 import http from 'node:http';
 import { pipeline } from 'node:stream';
 
+import { listDecisionFiles } from './cockpit-folder.ts';
 import { createIllustrationIndex } from './index-scan.ts';
 import { createIssueTitles, linearTitleSource } from './issue-titles.ts';
 import {
@@ -79,7 +80,12 @@ const VIEWER_ASSETS: Record<string, { body: Buffer; type: string }> = {
     body: readFileSync(new URL('./viewer-model.js', import.meta.url)),
     type: 'text/javascript; charset=utf-8',
   },
+  '/__cockpit/model.js': {
+    body: readFileSync(new URL('./cockpit-model.js', import.meta.url)),
+    type: 'text/javascript; charset=utf-8',
+  },
 };
+const COCKPIT_MANIFEST_PATH = '/__cockpit/manifest';
 const dataRoots: DataRoots = config.dataRoots ?? {};
 const illustrations = createIllustrationIndex({ engineeringRoot: config.engineeringRoot });
 // issueのタイトルはLinearから裏で取る。取れる手段が無いときは、番号だけで動く
@@ -174,6 +180,20 @@ const server = http.createServer((request, response) => {
       response.end('Index unavailable');
       return;
     }
+    response.writeHead(200, {
+      'content-type': 'application/json; charset=utf-8',
+      'cache-control': 'no-store',
+    });
+    response.end(request.method === 'HEAD' ? undefined : body);
+    return;
+  }
+
+  // コックピットの置き場の一覧。画面はこれを短い間隔で見て、変わったら読み直す（保存するだけで更新される）
+  if (pathname === COCKPIT_MANIFEST_PATH) {
+    const body = JSON.stringify({
+      files: listDecisionFiles(config.engineeringRoot),
+      at: Date.now(),
+    });
     response.writeHead(200, {
       'content-type': 'application/json; charset=utf-8',
       'cache-control': 'no-store',

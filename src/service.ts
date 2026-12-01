@@ -49,6 +49,8 @@ const SOURCE_DIRECTORY = path.dirname(fileURLToPath(import.meta.url));
 const RUNTIME_FILES = [
   'runtime-server.ts',
   'path-policy.ts',
+  'cockpit-folder.ts',
+  'cockpit-model.js',
   'index-scan.ts',
   'issue-titles.ts',
   'viewer.html',
