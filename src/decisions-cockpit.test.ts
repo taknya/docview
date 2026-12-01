@@ -221,7 +221,7 @@ test('画面の名前はAgent Cockpitで、faviconは外部ファイルなしの
     buildCockpit([], new Map(), 0, true),
   );
   assert.match(html, /<title>Agent Cockpit<\/title>/);
-  assert.match(html, /<h1>Agent Cockpit<\/h1>/);
+  assert.match(html, /<b>Agent Cockpit<\/b>/);
   const icon = /<link rel="icon" type="image\/svg\+xml" href="(data:image\/svg\+xml,[^"]+)"/.exec(
     html,
   );
@@ -270,14 +270,37 @@ test('画像・工数はカードの選択肢に載り、無い選択肢には�
   assert.ok(!('effort' in (card.opts[1] ?? {})));
 });
 
-test('画面は、選ぶだけでは決まらず、確認の帯で決め、取り消しが残る（B 受信箱）', () => {
+test('画面は、選ぶだけでは決まらず、確認の帯で決め、取り消しと次の件へが残る（デザインカンプ）', () => {
   const html = readFileSync(new URL('./decisions-cockpit.html', import.meta.url), 'utf8');
-  // 選択肢を押すと選ぶだけ（S.selを変えるだけで、S.doneは変えない）
+  // 選択肢を押すと選ぶだけ（S.selを変えるだけ。S.doneを変えるのはdecide()だけ）
   assert.match(
     html,
-    /querySelectorAll\('\.opt'\)\.forEach\(b=>b\.onclick=\(\)=>\{S\.sel\[d\.id\]=\+b\.dataset\.k;draw/,
+    /\.opt'\)\.forEach\(el=>el\.onclick=\(\)=>\{if\(!isDone\(d\)\)\{S\.sel\[d\.id\]=\+el\.dataset\.k;draw/,
   );
-  assert.match(html, /この案で決める/);
+  assert.match(html, /id="ok"[^>]*>この案で決める/);
   assert.match(html, /id="undo">取り消す/);
+  assert.match(html, /id="next">次の件へ/);
   assert.match(html, /\$\{d\.item\} は \$\{d\.opts\[k\]\.n\} で/);
+});
+
+test('画面の色は意味にだけ使い、青を使わない。工数・リスクの棒と画像は、あるときだけ出す', () => {
+  const html = readFileSync(new URL('./decisions-cockpit.html', import.meta.url), 'utf8');
+  const style = /<style>([\s\S]*?)<\/style>/.exec(html)?.[1] ?? '';
+  for (const [, hex] of style.matchAll(/#([0-9a-f]{6}|[0-9a-f]{3})\b/gi)) {
+    const full =
+      (hex as string).length === 3
+        ? [...(hex as string)].map((c) => c + c).join('')
+        : (hex as string);
+    const [r, g, b] = [0, 2, 4].map((i) => Number.parseInt(full.slice(i, i + 2), 16));
+    assert.ok(
+      !((b as number) > (r as number) + 30 && (b as number) > (g as number) + 30),
+      `青: #${hex}`,
+    );
+  }
+  // 橙（#c2570c）は、アプリの印だけ
+  assert.equal((style.match(/#c2570c/gi) ?? []).length, 1);
+  // 画像枠は画像があるとき、工数の棒は工数があるとき、リスクの棒は低/中/高と読めるときだけ
+  assert.match(html, /!bin&&o\.img\?`<div class="img">/);
+  assert.match(html, /o\.effort!==undefined&&max>0\?`<span>工数<\/span>/);
+  assert.match(html, /\/\^\(低\|中\|高\)\//);
 });
