@@ -27,7 +27,7 @@ export interface Card {
   file: string;
   item: number;
   owner: string;
-  issue: { no: string; title?: string; url?: string };
+  issue?: { no: string; title?: string; url?: string };
   ask: string;
   context: string[];
   ifUndecided?: string;

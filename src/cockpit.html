@@ -106,6 +106,7 @@ const doneK=c=>S.done[c.id].k;
 const fmt=t=>{const x=new Date(t);return `${x.getMonth()+1}/${x.getDate()} ${String(x.getHours()).padStart(2,'0')}:${String(x.getMinutes()).padStart(2,'0')}`};
 const lnk=l=>`<a class="lnk" href="${esc(l.href)}" target="_blank" rel="noopener noreferrer">${esc(l.label)} ↗</a>`;
 const order=()=>groupByOwner(S.cards).flatMap(g=>g.cards);
+const issueText=c=>c.issue?c.issue.no+(c.issue.title?' '+c.issue.title:''):`item ${c.item}`;
 const curCard=()=>S.cards.find(c=>c.id===S.cur);
 const copyText=(c,k)=>`${c.item} は ${c.options[k].name} で`;
 function copy(text,done){const ok=()=>done&&done(true);function fb(){const a=document.createElement('textarea');a.value=text;a.style.position='fixed';a.style.opacity=0;document.body.appendChild(a);a.select();let r=false;try{r=document.execCommand('copy')}catch(e){}a.remove();done&&done(r)}if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(text).then(ok,fb)}else fb()}
@@ -166,7 +167,7 @@ function rail(){
   return `<aside class="rail"><div class="brand"><i><svg width="16" height="16" viewBox="0 0 32 32"><path d="M7 21a9 9 0 0 1 18 0" fill="none" stroke="#fff" stroke-width="3.4" stroke-linecap="round"/><circle cx="16" cy="21" r="2.8" fill="#fff"/><path d="M16 21l5-7" stroke="#fff" stroke-width="3.4" stroke-linecap="round"/></svg></i><b>Agent Cockpit</b><small>${S.checkedAt?fmt(S.checkedAt):''}</small></div>
 <button class="rclose" data-lclose="1">閉じる</button>
 <div class="sum"><b>${pend}件</b><span>決めること ・ 約${pend}分</span></div>
-<div class="list">${groups.map(g=>`<div class="grp"><span>${esc(g.owner)}</span><span>${g.cards.filter(c=>!isDone(c)).length}</span></div>`+g.cards.map(c=>`<button class="row ${c.id===S.cur?'on':''} ${isDone(c)?'dn':''}" data-id="${esc(c.id)}"><span class="dot ${isDone(c)?'ok':''}"></span><span style="min-width:0"><div class="t">${esc(c.ask)}</div><div class="s"><span>${esc(c.issue.no)}${c.issue.title?' '+esc(c.issue.title):''}</span>${isDone(c)?'<em style="color:var(--ink3)">✓ 決定済</em>':''}</div></span></button>`).join('')).join('')}</div>${badHtml}<p class="foot" style="padding:10px 20px 16px;margin:0">※決めた内容は、まだ書き戻されません</p></aside>`}
+<div class="list">${groups.map(g=>`<div class="grp"><span>${esc(g.owner)}</span><span>${g.cards.filter(c=>!isDone(c)).length}</span></div>`+g.cards.map(c=>`<button class="row ${c.id===S.cur?'on':''} ${isDone(c)?'dn':''}" data-id="${esc(c.id)}"><span class="dot ${isDone(c)?'ok':''}"></span><span style="min-width:0"><div class="t">${esc(c.ask)}</div><div class="s"><span>${esc(issueText(c))}</span>${isDone(c)?'<em style="color:var(--ink3)">✓ 決定済</em>':''}</div></span></button>`).join('')).join('')}</div>${badHtml}<p class="foot" style="padding:10px 20px 16px;margin:0">※決めた内容は、まだ書き戻されません</p></aside>`}
 function cmdBar(c){
   const k=S.sel[c.id];
   if(isDone(c)){const dk=doneK(c);return `<div class="cp"><span>チャットへ：</span><code>${esc(copyText(c,dk))}</code><button id="cpb">コピー</button></div><div class="cmd"><div class="done"><span class="ic">${ic.chk}</span><span class="st"><b>決めました：</b>${esc(c.options[dk].name)}</span></div><span class="acts"><button class="btn g" id="undo">取り消す</button><button class="btn p" id="next">次の件へ<span class="k">→</span></button></span></div>`}
@@ -178,8 +179,8 @@ function view(c){
   const rec=c.recommend&&c.recommend.why?c.options[c.recommend.option-1]:null;
   const wait=waitingLabel(c.since,Date.now());
   const upd=S.pending?`<div class="upd"><span>更新があります</span><button id="reload">反映する</button></div>`:(S.offline?`<div class="upd"><span>serverに接続できません（表示は最後に読んだ内容です）</span></div>`:'');
-  return `<section class="main"><div class="top"><button class="lbtn" data-lopen="1">件名</button><div class="crumb"><b>${esc(c.owner)}</b>›<span>${esc(c.issue.no)}${c.issue.title?' '+esc(c.issue.title):''}</span></div><div class="pg"><span>${i+1} / ${list.length}</span><button data-nav="${(i+list.length-1)%list.length}" aria-label="前の件">‹</button><button data-nav="${(i+1)%list.length}" aria-label="次の件">›</button></div></div>${upd}
-<div class="body"><div class="kick">${esc(c.owner)} › ${esc(c.issue.no)}${wait?` <span class="wait">${wait}</span>`:''}</div><h2 class="q">${esc(c.ask)}</h2>${c.context.length?`<p class="ctx">${c.context.map(esc).join(' ')}</p>`:''}
+  return `<section class="main"><div class="top"><button class="lbtn" data-lopen="1">件名</button><div class="crumb"><b>${esc(c.owner)}</b>›<span>${esc(issueText(c))}</span></div><div class="pg"><span>${i+1} / ${list.length}</span><button data-nav="${(i+list.length-1)%list.length}" aria-label="前の件">‹</button><button data-nav="${(i+1)%list.length}" aria-label="次の件">›</button></div></div>${upd}
+<div class="body"><div class="kick">${esc(c.owner)}${c.issue?' › '+esc(c.issue.no):''}${wait?` <span class="wait">${wait}</span>`:''}</div><h2 class="q">${esc(c.ask)}</h2>${c.context.length?`<p class="ctx">${c.context.map(esc).join(' ')}</p>`:''}
 ${seeBlock(c)}
 ${bin?`<div class="bin">${c.options.map((o,k)=>opt(c,o,k,sel,true,max)).join('')}</div>`:`<div class="opts c${Math.min(c.options.length,4)}">${c.options.map((o,k)=>opt(c,o,k,sel,false,max)).join('')}</div>`}
 ${rec?`<div class="why"><b>推奨の理由</b><span>${esc(c.recommend.why)}</span></div>`:''}
@@ -211,13 +212,13 @@ function decide(c){const k=S.sel[c.id];if(k===undefined)return;S.done[c.id]={k,m
 function detail(c){
   const e=$('#drawer'),any=c.options.some(o=>o.cost||o.time||o.risk||o.effort!==undefined);e.hidden=false;
   const row=(label,f)=>c.options.some(o=>f(o)!==undefined&&f(o)!=='')?`<tr><th>${label}</th>${c.options.map(o=>`<td>${esc(f(o)??'')}</td>`).join('')}</tr>`:'';
-  e.innerHTML=`<div class="dp"><button class="x" id="cl" aria-label="閉じる">×</button><div class="crumb"><b>${esc(c.owner)}</b><span>›</span><span>${esc(c.issue.no)}${c.issue.title?' '+esc(c.issue.title):''}</span><span>・item ${c.item}</span></div><h2>${esc(c.ask)}</h2>
+  e.innerHTML=`<div class="dp"><button class="x" id="cl" aria-label="閉じる">×</button><div class="crumb"><b>${esc(c.owner)}</b><span>›</span><span>${esc(issueText(c))}</span><span>・item ${c.item}</span></div><h2>${esc(c.ask)}</h2>
 ${c.since!==undefined?`<span class="urg">${esc(waitingLabel(c.since,Date.now()))}</span>`:''}
 ${c.ifUndecided?`<h4>決めないと</h4><p>${esc(c.ifUndecided)}</p>`:''}
 ${c.context.length?`<h4>状況</h4><p>${c.context.map(esc).join('<br>')}</p>`:''}
 ${any?`<h4>比較</h4><table><tr><th></th>${c.options.map(o=>`<th>${o.n}</th>`).join('')}</tr>${row('費用',o=>o.cost)}${row('期間',o=>o.time)}${row('リスク',o=>o.risk?RISK[o.risk][0]:undefined)}${row('工数',o=>o.effort!==undefined?o.effort+'人日':undefined)}</table><p style="font-size:12.5px;color:var(--ink3);margin:6px 0 0">${c.options.map(o=>`${o.n}＝${esc(o.name)}${c.recommend?.option===o.n?'（推奨）':''}`).join('　')}</p>`:''}
 ${c.links.length?`<h4>資料</h4>${c.links.map(lnk).join('')}`:''}
-${c.issue.url?`<h4>issue</h4>${lnk({label:'Linear '+c.issue.no,href:c.issue.url})}`:''}</div>`;
+${c.issue&&c.issue.url?`<h4>issue</h4>${lnk({label:'Linear '+c.issue.no,href:c.issue.url})}`:''}</div>`;
   $('#cl').onclick=()=>e.hidden=true;e.onclick=ev=>{if(ev.target===e)e.hidden=true}}
 addEventListener('keydown',e=>{
   if(e.target.tagName==='INPUT'||e.altKey)return;

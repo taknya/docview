@@ -65,6 +65,13 @@ test('正しいJSONはカードになり、参照するfileは種類と配信URL
   assert.equal(card.since, Date.parse('2026-12-01T01:00:00Z'));
 });
 
+test('issueが無い件もカードになる', () => {
+  const value = valid() as Record<string, unknown>;
+  delete value.issue;
+  const result = parse(value);
+  assert.equal(result.ok && result.card.issue, undefined);
+});
+
 test('必須の項目が欠ける・型が違うfileは、理由つきで読めないものになる', () => {
   const cases: [string, (v: Record<string, unknown>) => void, RegExp][] = [
     ['問いが無い', (v) => delete v.ask, /ask/],

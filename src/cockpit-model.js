@@ -140,12 +140,18 @@ export function parseDecision(source, fileName) {
     }
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) fail('(file)', 'オブジェクトではありません');
     if (!Number.isSafeInteger(raw.item) || raw.item <= 0) fail('item', 'Orcaのitem番号（正の整数）が要ります');
-    const issueRaw = raw.issue;
-    if (!issueRaw || typeof issueRaw !== 'object') fail('issue', '必須です（{ no, title?, url? }）');
-    const no = text(issueRaw.no, 'issue.no', { required: true });
-    if (!/^SOL-[1-9][0-9]*$/.test(no)) fail('issue.no', 'SOL-N の形ではありません');
-    const issueUrl = text(issueRaw.url, 'issue.url');
-    if (issueUrl !== undefined) linkHref(issueUrl, 'issue.url');
+    // issueは任意（Linearのissueに紐づかない件もある）
+    let issue;
+    if (raw.issue !== undefined && raw.issue !== null) {
+      const issueRaw = raw.issue;
+      if (typeof issueRaw !== 'object' || Array.isArray(issueRaw))
+        fail('issue', 'オブジェクトではありません（{ no, title?, url? }）');
+      const no = text(issueRaw.no, 'issue.no', { required: true });
+      if (!/^SOL-[1-9][0-9]*$/.test(no)) fail('issue.no', 'SOL-N の形ではありません');
+      const issueUrl = text(issueRaw.url, 'issue.url');
+      if (issueUrl !== undefined) linkHref(issueUrl, 'issue.url');
+      issue = { no, title: text(issueRaw.title, 'issue.title'), url: issueUrl };
+    }
     if (!Array.isArray(raw.options) || raw.options.length < 2)
       fail('options', '選択肢が2つ以上要ります');
     if (raw.options.length > 4) fail('options', '選択肢は4つまでです');
@@ -182,7 +188,7 @@ export function parseDecision(source, fileName) {
         file: fileName,
         item: raw.item,
         owner: text(raw.owner, 'owner', { required: true }),
-        issue: { no, title: text(issueRaw.title, 'issue.title'), url: issueUrl },
+        issue,
         ask: text(raw.ask, 'ask', { required: true }),
         context: textList(raw.context, 'context'),
         ifUndecided: text(raw.ifUndecided, 'ifUndecided'),
