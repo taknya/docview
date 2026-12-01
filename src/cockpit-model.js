@@ -276,3 +276,45 @@ export function compareSeen(seen, current) {
       if (Object.hasOwn(seen.a, url) && seen.a[url] !== mtime) assets.push(url);
   return content || assets.length ? { content, assets } : null;
 }
+
+// ---- ブラウザのタブへの知らせ（題名・アイコン・通知） ----
+
+export const TAB_BASE_TITLE = 'Agent Cockpit';
+
+/** タブの題名。判断待ち（waiting）と更新あり（updated）の件数を前に付ける。両方0なら元の題名 */
+export function tabTitle({ waiting, updated }, base = TAB_BASE_TITLE) {
+  const parts = [];
+  if (waiting > 0) parts.push(`判断${waiting}`);
+  if (updated > 0) parts.push(`更新${updated}`);
+  return parts.length ? `(${parts.join('・')}) ${base}` : base;
+}
+
+/** タブのアイコンのSVG。dot＝更新ありのとき、右上に橙の点（画面の「更新あり」と同じ橙）を重ねる */
+export function tabIconSvg(dot) {
+  const base =
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#c2570c"/><path d="M6.5 21a9.5 9.5 0 1 1 19 0" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/><path d="M16 21l5-7" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/><circle cx="16" cy="21" r="2.4" fill="#fff"/>';
+  const dotSvg = dot ? '<circle cx="24.5" cy="7.5" r="6.5" fill="#f0a458" stroke="#fff" stroke-width="2.2"/>' : '';
+  return `${base}${dotSvg}</svg>`;
+}
+
+export function tabIconHref(dot) {
+  return `data:image/svg+xml,${encodeURIComponent(tabIconSvg(dot))}`;
+}
+
+/**
+ * 通知を出す件を決める。items＝今「更新あり」のカード（id・key＝更新の印・title・body）、
+ * notified＝すでに扱った {id: key}。出すのは、新しい key で、タブが裏（hidden）で、許可済み（granted）のときだけ。
+ * first（最初の読み込み）では何も出さず、今ある更新を扱い済みにする。
+ * 画面が表にあるあいだに入った更新も、扱い済みにする（あとで裏に回ったときに、古い更新を知らせない）。
+ * 戻り：fire＝出す通知（tag＝カードごとに1つ）、notified＝次の記録（もう更新の無いカードは消える）
+ */
+export function planNotices(items, notified, { hidden, granted, first }) {
+  const fire = [];
+  const next = {};
+  for (const it of items) {
+    next[it.id] = it.key;
+    if (!first && hidden && granted && notified[it.id] !== it.key)
+      fire.push({ id: it.id, title: it.title, body: it.body, tag: `cockpit-${it.id}` });
+  }
+  return { fire, notified: next };
+}

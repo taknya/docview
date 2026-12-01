@@ -61,3 +61,21 @@ export function compareSeen(
   seen: SeenSnapshot | null | undefined,
   current: SeenSnapshot,
 ): { content: boolean; assets: string[] } | null;
+export const TAB_BASE_TITLE: string;
+export function tabTitle(counts: { waiting: number; updated: number }, base?: string): string;
+export function tabIconSvg(dot: boolean): string;
+export function tabIconHref(dot: boolean): string;
+export interface NoticeItem {
+  id: string;
+  key: string;
+  title: string;
+  body: string;
+}
+export function planNotices(
+  items: NoticeItem[],
+  notified: Record<string, string>,
+  env: { hidden: boolean; granted: boolean; first: boolean },
+): {
+  fire: { id: string; title: string; body: string; tag: string }[];
+  notified: Record<string, string>;
+};

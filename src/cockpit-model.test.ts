@@ -10,9 +10,13 @@ import {
   contentFingerprint,
   groupByOwner,
   parseDecision,
+  planNotices,
   resolveSource,
   seenSnapshot,
   signatureOf,
+  tabIconHref,
+  tabIconSvg,
+  tabTitle,
   waitingLabel,
 } from './cockpit-model.js';
 
@@ -272,4 +276,61 @@ test('最後に見た記録との比較：内容の変化と、資料のfileの�
   });
   // 資料の一覧がまだ無かった（null）間は、資料の変化を判定しない
   assert.equal(compareSeen(seenSnapshot(card, null), assetsChanged), null);
+});
+
+test('タブの題名：判断待ちと更新ありの件数を前に付け、0件で元に戻る', () => {
+  assert.equal(tabTitle({ waiting: 0, updated: 0 }), 'Agent Cockpit');
+  assert.equal(tabTitle({ waiting: 0, updated: 2 }), '(更新2) Agent Cockpit');
+  assert.equal(tabTitle({ waiting: 4, updated: 0 }), '(判断4) Agent Cockpit');
+  assert.equal(tabTitle({ waiting: 4, updated: 2 }), '(判断4・更新2) Agent Cockpit');
+});
+
+test('タブのアイコン：更新ありのときだけ橙の点が付く', () => {
+  assert.doesNotMatch(tabIconSvg(false), /<circle cx="24.5"/);
+  assert.match(tabIconSvg(true), /<circle cx="24.5" cy="7.5" r="6.5" fill="#f0a458"/);
+  assert.ok(tabIconHref(true).startsWith('data:image/svg+xml,%3Csvg'));
+  assert.notEqual(tabIconHref(true), tabIconHref(false));
+});
+
+test('通知：裏のタブで、許可済みで、新しい更新のカードだけ、tag付きで1つずつ出す', () => {
+  const a = { id: 'a-1', key: 'k1', title: '質問A', body: 'カードの内容' };
+  const b = { id: 'b-2', key: 'k2', title: '質問B', body: '資料：x' };
+  const items = [a, b];
+  const env = { hidden: true, granted: true, first: false };
+  const r = planNotices(items, {}, env);
+  assert.deepEqual(
+    r.fire.map((f) => [f.title, f.body, f.tag]),
+    [
+      ['質問A', 'カードの内容', 'cockpit-a-1'],
+      ['質問B', '資料：x', 'cockpit-b-2'],
+    ],
+  );
+  // 同じ更新は、もう一度出さない。さらに変わったカードだけ出す
+  const again = planNotices([a, { ...b, key: 'k3' }], r.notified, env);
+  assert.deepEqual(
+    again.fire.map((f) => f.id),
+    ['b-2'],
+  );
+  // 既読になった（更新が無い）カードは記録から消え、次の更新でまた出る
+  const gone = planNotices([], again.notified, env);
+  assert.deepEqual(gone.notified, {});
+  assert.equal(planNotices(items, gone.notified, env).fire.length, 2);
+});
+
+test('通知：表のタブ・未許可・最初の読み込みでは出さず、扱い済みにする', () => {
+  const items = [{ id: 'a-1', key: 'k1', title: 'Q', body: 'b' }];
+  for (const env of [
+    { hidden: false, granted: true, first: false },
+    { hidden: true, granted: false, first: false },
+    { hidden: true, granted: true, first: true },
+  ]) {
+    const r = planNotices(items, {}, env);
+    assert.equal(r.fire.length, 0);
+    assert.deepEqual(r.notified, { 'a-1': 'k1' });
+    // 扱い済みなので、あとで裏に回っても古い更新は出ない
+    assert.equal(
+      planNotices(items, r.notified, { hidden: true, granted: true, first: false }).fire.length,
+      0,
+    );
+  }
 });

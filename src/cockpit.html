@@ -1,5 +1,5 @@
 <!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Agent Cockpit</title>
-<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%20viewBox=%270%200%2032%2032%27%3E%3Crect%20width=%2732%27%20height=%2732%27%20rx=%277%27%20fill=%27%23c2570c%27/%3E%3Cpath%20d=%27M6.5%2021a9.5%209.5%200%201%201%2019%200%27%20fill=%27none%27%20stroke=%27%23fff%27%20stroke-width=%272.6%27%20stroke-linecap=%27round%27/%3E%3Cpath%20d=%27M16%2021l5-7%27%20stroke=%27%23fff%27%20stroke-width=%272.6%27%20stroke-linecap=%27round%27/%3E%3Ccircle%20cx=%2716%27%20cy=%2721%27%20r=%272.4%27%20fill=%27%23fff%27/%3E%3C/svg%3E">
+<link rel="icon" id="fav" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%20viewBox=%270%200%2032%2032%27%3E%3Crect%20width=%2732%27%20height=%2732%27%20rx=%277%27%20fill=%27%23c2570c%27/%3E%3Cpath%20d=%27M6.5%2021a9.5%209.5%200%201%201%2019%200%27%20fill=%27none%27%20stroke=%27%23fff%27%20stroke-width=%272.6%27%20stroke-linecap=%27round%27/%3E%3Cpath%20d=%27M16%2021l5-7%27%20stroke=%27%23fff%27%20stroke-width=%272.6%27%20stroke-linecap=%27round%27/%3E%3Ccircle%20cx=%2716%27%20cy=%2721%27%20r=%272.4%27%20fill=%27%23fff%27/%3E%3C/svg%3E">
 <style>
 [hidden]{display:none!important}
 :root{--bg:#f7f7f5;--surface:#fff;--ink:#121212;--ink2:#54544e;--ink3:#8b8b84;--line:#e6e4df;--line2:#d6d4ce;--rec:#17794a;--recbg:#eef7f1;--warn:#a8510b;--warnbg:#fdf3e7;--danger:#b3261e;--r:14px;--sh:0 1px 2px rgba(18,18,18,.05),0 8px 24px -12px rgba(18,18,18,.18)}
@@ -86,6 +86,7 @@ h2.q{font-size:30px;line-height:1.25;letter-spacing:-.025em;font-weight:750;marg
 .pb{flex:1;min-height:0;display:flex;background:#fff}.pb iframe{flex:1;border:0;width:100%;background:#fff}.pb img{max-width:100%;max-height:100%;margin:auto;object-fit:contain}
 .bad{margin:0 20px 6px;font-size:12px;color:var(--danger)}.bad summary{cursor:pointer;font-weight:600}.bad li{margin:4px 0 0 16px;overflow-wrap:anywhere;color:var(--ink2)}
 @media(max-width:860px){.panel{width:100%}.upd{padding:8px 16px}.see{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.see.s1{grid-template-columns:minmax(0,1fr)}}
+.ntf{padding:0 20px 8px;font-size:12px;color:var(--ink3);display:flex;gap:8px;align-items:center;flex-wrap:wrap}.ntf button{border:1px solid var(--line2);border-radius:999px;padding:1px 12px;font-size:12px;font-weight:700;color:var(--ink2);background:var(--surface)}.ntf b{font-weight:600;color:var(--ink2)}
 .note{position:fixed;top:62px;right:16px;z-index:15;width:min(340px,calc(100% - 32px));background:var(--surface);border:1px solid var(--line2);border-radius:var(--r);box-shadow:var(--sh);padding:10px 12px 8px}
 .note .nt{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;color:var(--warn)}.note .nx{margin-left:auto;width:26px;height:26px;border-radius:8px;color:var(--ink3);font-size:16px;line-height:1}
 .note ul{list-style:none;padding:0;margin:4px 0 0}.note li button{display:block;width:100%;text-align:left;padding:6px 6px;border-radius:8px}.note li button:hover{background:var(--bg)}
@@ -95,13 +96,13 @@ h2.q{font-size:30px;line-height:1.25;letter-spacing:-.025em;font-weight:750;marg
 <script type="module">
 // Agent Cockpit：固定のアプリ。誰も書き換えない。中身は decisions/*.json（botが1件ずつ置く）を読んで描く。
 // 一覧（manifest）を短い間隔で見て、変わったら読み直す。検証は /__cockpit/model.js（足りない項目は出さない）。
-import {COCKPIT_BASE,compareSeen,groupByOwner,parseDecision,seenSnapshot,signatureOf,waitingLabel} from '/__cockpit/model.js';
+import {COCKPIT_BASE,compareSeen,groupByOwner,parseDecision,planNotices,seenSnapshot,signatureOf,tabIconHref,tabTitle,waitingLabel} from '/__cockpit/model.js';
 const POLL_MS=3000;
 const esc=t=>String(t??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const $=s=>document.querySelector(s);
 const DONE_KEY='cockpit.done.v2';
 // 状態：cards＝読めたカード、bad＝読めないfile、sig＝今描いているmanifestの印、pending＝新しいmanifest（まだ反映していない）
-const S={cards:[],bad:[],mtime:{},assets:null,seen:{},noteOff:null,lastUpd:'',sig:null,pending:null,cur:null,sel:{},done:{},panel:null,offline:false,checkedAt:null,loaded:false};
+const S={cards:[],bad:[],mtime:{},assets:null,seen:{},noteOff:null,notified:{},noticeFirst:true,lastUpd:'',sig:null,pending:null,cur:null,sel:{},done:{},panel:null,offline:false,checkedAt:null,loaded:false};
 try{const o=JSON.parse(localStorage.getItem(DONE_KEY)||'{}');if(o&&typeof o==='object')S.done=o}catch(e){}
 // 更新の知らせ：カードごとの「最後に見た時」の記録（内容の指紋・資料のfileの更新時刻）。serverには保存しない。初回（記録が無い）は、すべて既読
 const SEEN_STORE='cockpit.seen.v1';
@@ -113,6 +114,27 @@ const updateOf=c=>compareSeen(S.seen[c.id],curSnap(c));
 function markSeen(id){const c=S.cards.find(x=>x.id===id);if(c&&updateOf(c)){S.seen[id]=curSnap(c);saveSeen()}}
 const updates=()=>order().map(c=>({c,u:updateOf(c)})).filter(x=>x.u);
 const updSig=()=>updates().map(({c})=>{const k=curSnap(c);return c.id+k.fp+JSON.stringify(k.a)}).join('|');
+// ---- タブへの知らせ：題名の数・アイコンの点・ブラウザの通知 ----
+// 許可は、画面の「通知を許可」を押したときだけ求める。許可しない人は、題名とアイコンだけで使える
+const notifyState=()=>'Notification' in window?Notification.permission:'unsupported';
+let tabKey='';
+function syncTab(){
+  const waiting=S.cards.filter(c=>!isDone(c)).length,updated=S.loaded?updates().length:0;
+  const key=waiting+'/'+updated;if(key===tabKey)return;tabKey=key;
+  document.title=tabTitle({waiting,updated});
+  const old=$('#fav'),n=document.createElement('link');n.rel='icon';n.type='image/svg+xml';n.id='fav';n.href=tabIconHref(updated>0);
+  if(old)old.replaceWith(n);else document.head.appendChild(n)}
+function openFromNotice(id){if(!S.cards.find(c=>c.id===id))return;S.cur=id;S.panel=null;markSeen(id);draw();const b=$('.body');if(b)b.scrollTop=0}
+function notifyScan(){
+  if(!S.loaded)return;
+  const items=updates().map(({c,u})=>{const k=curSnap(c);return {id:c.id,key:k.fp+JSON.stringify(k.a),title:c.ask,body:whatChanged(c,u)}});
+  const r=planNotices(items,S.notified,{hidden:document.hidden,granted:notifyState()==='granted',first:S.noticeFirst});
+  S.notified=r.notified;S.noticeFirst=false;
+  for(const f of r.fire){try{const n=new Notification(f.title,{body:f.body,tag:f.tag});n.onclick=()=>{try{window.focus()}catch(e){}openFromNotice(f.id);n.close()}}catch(e){}}}
+function notifyBlock(){
+  const st=notifyState();
+  const msg={default:'通知：オフ（題名とアイコンで知らせます）',granted:'通知：許可済み（別のタブを見ている間も知らせます）',denied:'通知：ブロック中（ブラウザの設定で許可してください）',unsupported:'通知：このブラウザでは使えません'}[st];
+  return `<div class="ntf"><b>${msg}</b>${st==='default'?'<button id="ntfask">通知を許可</button>':''}</div>`}
 function assetName(c,url){
   const s=c.see.find(x=>x.url===url||(x.thumb&&x.thumb.url===url));if(s)return s.name;
   const o=c.options.find(x=>x.image&&x.image.url===url);if(o)return `${o.n}案の画像`;
@@ -164,7 +186,7 @@ async function check(){
       // 何も選んでいない・資料を開いていないときは、そのまま反映する。作業の途中なら「更新あり」を出して、押すまで待つ
       if(idle()){await loadAll(manifest);draw()}else if(fresh||wasOffline)draw()
     }else if(wasOffline)draw()
-    syncSeen();if(updSig()!==S.lastUpd)draw();
+    syncSeen();notifyScan();if(updSig()!==S.lastUpd)draw();
   }catch(e){const was=S.offline;S.offline=true;if(!was||!S.loaded)draw()}
 }
 const idle=()=>!Object.keys(S.sel).some(id=>{const c=S.cards.find(x=>x.id===id);return c&&!isDone(c)})&&!S.panel&&$('#drawer').hidden;
@@ -195,7 +217,7 @@ function rail(){
   return `<aside class="rail"><div class="brand"><i><svg width="16" height="16" viewBox="0 0 32 32"><path d="M7 21a9 9 0 0 1 18 0" fill="none" stroke="#fff" stroke-width="3.4" stroke-linecap="round"/><circle cx="16" cy="21" r="2.8" fill="#fff"/><path d="M16 21l5-7" stroke="#fff" stroke-width="3.4" stroke-linecap="round"/></svg></i><b>Agent Cockpit</b><small>${S.checkedAt?fmt(S.checkedAt):''}</small></div>
 <button class="rclose" data-lclose="1">閉じる</button>
 <div class="sum"><b>${pend}件</b><span>決めること ・ 約${pend}分</span></div>
-<div class="list">${groups.map(g=>`<div class="grp"><span>${esc(g.owner)}</span><span>${g.cards.filter(c=>!isDone(c)).length}</span></div>`+g.cards.map(c=>`<button class="row ${c.id===S.cur?'on':''} ${isDone(c)?'dn':''}" data-id="${esc(c.id)}"><span class="dot ${isDone(c)?'ok':''}"></span><span style="min-width:0"><div class="t">${esc(c.ask)}</div><div class="s"><span>${esc(issueText(c))}</span>${updateOf(c)?'<em>更新あり</em>':''}${isDone(c)?'<em style="color:var(--ink3)">✓ 決定済</em>':''}</div></span></button>`).join('')).join('')}</div>${badHtml}<p class="foot" style="padding:10px 20px 16px;margin:0">※決めた内容は、まだ書き戻されません</p></aside>`}
+<div class="list">${groups.map(g=>`<div class="grp"><span>${esc(g.owner)}</span><span>${g.cards.filter(c=>!isDone(c)).length}</span></div>`+g.cards.map(c=>`<button class="row ${c.id===S.cur?'on':''} ${isDone(c)?'dn':''}" data-id="${esc(c.id)}"><span class="dot ${isDone(c)?'ok':''}"></span><span style="min-width:0"><div class="t">${esc(c.ask)}</div><div class="s"><span>${esc(issueText(c))}</span>${updateOf(c)?'<em>更新あり</em>':''}${isDone(c)?'<em style="color:var(--ink3)">✓ 決定済</em>':''}</div></span></button>`).join('')).join('')}</div>${badHtml}${notifyBlock()}<p class="foot" style="padding:10px 20px 16px;margin:0">※決めた内容は、まだ書き戻されません</p></aside>`}
 function cmdBar(c){
   const k=S.sel[c.id];
   if(isDone(c)){const dk=doneK(c);return `<div class="cp"><span>チャットへ：</span><code>${esc(copyText(c,dk))}</code><button id="cpb">コピー</button></div><div class="cmd"><div class="done"><span class="ic">${ic.chk}</span><span class="st"><b>決めました：</b>${esc(c.options[dk].name)}</span></div><span class="acts"><button class="btn g" id="undo">取り消す</button><button class="btn p" id="next">次の件へ<span class="k">→</span></button></span></div>`}
@@ -214,7 +236,7 @@ ${bin?`<div class="bin">${c.options.map((o,k)=>opt(c,o,k,sel,true,max)).join('')
 ${rec?`<div class="why"><b>推奨の理由</b><span>${esc(c.recommend.why)}</span></div>`:''}
 </div><div class="bar2">${cmdBar(c)}</div>${panelHtml(c)}</section>`}
 function draw(){
-  const app=$('#app');
+  const app=$('#app');syncTab();
   if(!S.loaded||!S.cards.length)$('#note').hidden=true;
   if(!S.loaded){app.innerHTML=`<div class="empty" style="grid-column:1/-1"><b>${S.offline?'serverに接続できません':'読み込み中'}</b>${S.offline?'Illustrateのserverが起きているか確かめてください。':''}</div>`;return}
   if(!S.cards.length){app.innerHTML=`<div class="empty" style="grid-column:1/-1"><b>決めることは、ありません</b>decisions/ に決定カードがありません。${S.bad.length?`（読めないfileが${S.bad.length}件あります）`:''}</div>`;return}
@@ -233,6 +255,7 @@ function draw(){
   const ok=$('#ok');if(ok)ok.onclick=()=>decide(c);
   const un=$('#undo');if(un)un.onclick=()=>{delete S.done[c.id];save();draw()};
   const nx=$('#next');if(nx)nx.onclick=next;
+  const na=$('#ntfask');if(na)na.onclick=()=>{try{const p=Notification.requestPermission();if(p&&p.then)p.then(()=>draw());else draw()}catch(e){}};
   const rl=$('#reload');if(rl)rl.onclick=applyPending;
   const cb=$('#cpb');if(cb)cb.onclick=()=>copy(copyText(c,doneK(c)),r=>{cb.textContent=r?'コピーしました':'コピーできません'});
   const dt=$('#det');if(dt)dt.onclick=()=>detail(c)}
@@ -263,6 +286,7 @@ addEventListener('keydown',e=>{
   else if(e.key==='ArrowRight'){dn?next():go((list.indexOf(c)+1)%list.length)}
   else if(e.key==='ArrowLeft')go((list.indexOf(c)+list.length-1)%list.length)});
 draw();check();
-setInterval(()=>{if(!document.hidden)check()},POLL_MS);
+// 別のタブを見ている間も読み続ける（題名・アイコン・通知のため）
+setInterval(check,POLL_MS);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)check()});
 </script></body></html>
