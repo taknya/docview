@@ -289,10 +289,10 @@ export function tabTitle({ waiting, updated }, base = TAB_BASE_TITLE) {
   return parts.length ? `(${parts.join('・')}) ${base}` : base;
 }
 
-/** タブのアイコンのSVG。dot＝更新ありのとき、右上に橙の点（画面の「更新あり」と同じ橙）を重ねる */
+/** タブのアイコンのSVG。地は青（通知の橙と見分けるため）。dot＝更新ありのとき、右上に橙の点（画面の「更新あり」と同じ橙）を重ねる */
 export function tabIconSvg(dot) {
   const base =
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#c2570c"/><path d="M6.5 21a9.5 9.5 0 1 1 19 0" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/><path d="M16 21l5-7" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/><circle cx="16" cy="21" r="2.4" fill="#fff"/>';
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#1f5fbf"/><path d="M6.5 21a9.5 9.5 0 1 1 19 0" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/><path d="M16 21l5-7" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/><circle cx="16" cy="21" r="2.4" fill="#fff"/>';
   const dotSvg = dot ? '<circle cx="24.5" cy="7.5" r="6.5" fill="#f0a458" stroke="#fff" stroke-width="2.2"/>' : '';
   return `${base}${dotSvg}</svg>`;
 }
