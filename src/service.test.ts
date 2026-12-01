@@ -18,6 +18,7 @@ import { tmpdir } from 'node:os';
 import net from 'node:net';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 
 import { LocalState } from '@sapilio/dev';
@@ -281,6 +282,16 @@ async function startRuntime(
   return port;
 }
 
+/** 共有ドライブの走査は裏のworkerが一定間隔で行うので、変更が一覧に入るまで少し待つ */
+async function eventually<T>(read: () => Promise<T>, done: (value: T) => boolean): Promise<T> {
+  let value = await read();
+  for (let i = 0; i < 100 && !done(value); i += 1) {
+    await sleep(100);
+    value = await read();
+  }
+  return value;
+}
+
 test('runtime serverはGoogle Drive上のissueとprojectのHTMLを変更せずに配信する', async (t) => {
   const { engineeringRoot, write, writeProject, writeUnder } = setup(t);
   const body = '<!doctype html><script>window.answer = 42</script>';
@@ -330,7 +341,7 @@ test('runtime serverはコックピットの置き場の一覧を返し、決定
   writeProject('decisions/.hidden.json', '{}');
   writeProject('decisions/memo.txt', 'x');
   writeProject('assets/spec.html', '<p>spec</p>');
-  const first = await manifest();
+  const first = await eventually(manifest, (m) => m.files.length > 0);
   assert.deepEqual(
     first.files.map((f) => f.name),
     ['sapilio-1.json'],
@@ -343,7 +354,10 @@ test('runtime serverはコックピットの置き場の一覧を返し、決定
     new Date(Date.now() + 5000),
     new Date(Date.now() + 5000),
   );
-  const second = await manifest();
+  const second = await eventually(
+    manifest,
+    (m) => JSON.stringify(m.files) !== JSON.stringify(first.files),
+  );
   assert.notDeepEqual(second.files, first.files);
 
   // 決定カードのJSONと実物は、既存の配信（path policy）で読める
@@ -373,6 +387,8 @@ test('installはruntimeのfileだけをcopyし、copyした先で単独に起動
     'manifest.json',
     'path-policy.ts',
     'runtime-server.ts',
+    'scan-service.ts',
+    'scan-worker.ts',
     'viewer-model.js',
     'viewer.html',
   ]);
@@ -680,20 +696,27 @@ test('runtime serverは、HDDが外れても落ちず、/data/…は404、つな
     dataRoots,
   );
   const origin = `http://127.0.0.1:${port}`;
-  const media = async () =>
+  const mediaNow = async () =>
     ((await (await fetch(`${origin}/__external-media.json`)).json()) as { externalMedia: unknown })
       .externalMedia;
+  /** つながっているかの確認は裏のworkerが一定間隔で行うので、答えが変わるまで待つ */
+  const media = async (connected?: boolean) =>
+    eventually(
+      mediaNow,
+      (value) =>
+        connected === undefined || (value as { connected: boolean }).connected === connected,
+    );
   assert.equal((await fetch(`${origin}/data/pipeline/a.mp3`)).status, 200);
 
   const parked = `${disk}-parked`;
   renameSync(disk, parked);
   assert.equal((await fetch(`${origin}/data/pipeline/a.mp3`)).status, 404);
-  assert.deepEqual(await media(), { connected: false });
+  assert.deepEqual(await media(false), { connected: false });
   assert.equal((await fetch(`${origin}/SOL-1/mock.html`)).status, 200);
 
   renameSync(parked, disk);
   assert.equal((await fetch(`${origin}/data/pipeline/a.mp3`)).status, 200);
-  assert.deepEqual(await media(), { connected: true });
+  assert.deepEqual(await media(true), { connected: true });
 });
 
 test('runtime serverは、dataRootsの設定が無くても落ちず、/data/…は404でつながっていないと答える', async (t) => {

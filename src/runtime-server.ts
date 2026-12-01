@@ -1,21 +1,15 @@
 // Illustrateの常駐server。installでruntime directoryへcopyされ、`node runtime-server.ts`として
 // 単独で動く。copyされるのは`RUNTIME_FILES`（service.ts）のfileだけなので、ほかのmoduleをimportしない。
 
-import { createReadStream, readFileSync, statSync } from 'node:fs';
+import { createReadStream, readFileSync } from 'node:fs';
 import http from 'node:http';
 import { pipeline } from 'node:stream';
 
-import { listDecisionFiles } from './cockpit-folder.ts';
-import { createIllustrationIndex } from './index-scan.ts';
+import type { ManifestFile } from './cockpit-folder.ts';
+import type { IllustrationEntry } from './index-scan.ts';
 import { createIssueTitles, linearTitleSource } from './issue-titles.ts';
-import {
-  type DataRoots,
-  dataFileFromRequestUrl,
-  dataMountsConnected,
-  resolveDataFile,
-  resolveServedFile,
-  servedFileFromRequestUrl,
-} from './path-policy.ts';
+import { type DataRoots, dataFileFromRequestUrl, servedFileFromRequestUrl } from './path-policy.ts';
+import { createScanService } from './scan-service.ts';
 
 interface RuntimeConfig {
   schemaVersion: number;
@@ -87,7 +81,25 @@ const VIEWER_ASSETS: Record<string, { body: Buffer; type: string }> = {
 };
 const COCKPIT_MANIFEST_PATH = '/__cockpit/manifest';
 const dataRoots: DataRoots = config.dataRoots ?? {};
-const illustrations = createIllustrationIndex({ engineeringRoot: config.engineeringRoot });
+// 共有ドライブ・外付けHDDのfsは、すべてworker threadで行う。このthreadはfsを同期で呼ばない
+// （Driveの読みが数秒止まっても、応答が止まらないように）。
+const logEvent = (event: Record<string, unknown>): void => {
+  process.stdout.write(`${JSON.stringify({ ...event, time: new Date().toISOString() })}\n`);
+};
+const scan = createScanService({
+  engineeringRoot: config.engineeringRoot,
+  dataRoots,
+  log: logEvent,
+});
+// このthreadのloopの遅れを、前兆として記録する
+const LAG_CHECK_MS = 500;
+const LAG_LOG_MS = 2000;
+let lagExpectedAt = Date.now() + LAG_CHECK_MS;
+setInterval(() => {
+  const lag = Date.now() - lagExpectedAt;
+  if (lag >= LAG_LOG_MS) logEvent({ type: 'loop-lag', ms: lag });
+  lagExpectedAt = Date.now() + LAG_CHECK_MS;
+}, LAG_CHECK_MS).unref();
 // issueのタイトルはLinearから裏で取る。取れる手段が無いときは、番号だけで動く
 const titleSource = linearTitleSource(process.env);
 const issueTitles = titleSource ? createIssueTitles({ source: titleSource }) : null;
@@ -165,82 +177,126 @@ const server = http.createServer((request, response) => {
     return;
   }
   if (pathname === '/__index.json') {
-    let body: string;
-    try {
-      const entries = illustrations.list();
-      issueTitles?.request([...new Set(entries.map((entry) => entry.id))]);
-      body = JSON.stringify(
-        entries.map((entry) => {
-          const issueTitle = issueTitles?.titleOf(entry.id);
-          return issueTitle ? { ...entry, issueTitle } : entry;
-        }),
-      );
-    } catch {
-      response.writeHead(500, { 'content-type': 'text/plain; charset=utf-8' });
-      response.end('Index unavailable');
-      return;
-    }
-    response.writeHead(200, {
-      'content-type': 'application/json; charset=utf-8',
-      'cache-control': 'no-store',
-    });
-    response.end(request.method === 'HEAD' ? undefined : body);
+    void sendIndex(request, response);
     return;
   }
 
   // コックピットの置き場の一覧。画面はこれを短い間隔で見て、変わったら読み直す（保存するだけで更新される）
   if (pathname === COCKPIT_MANIFEST_PATH) {
-    const body = JSON.stringify({
-      files: listDecisionFiles(config.engineeringRoot),
-      at: Date.now(),
-    });
-    response.writeHead(200, {
-      'content-type': 'application/json; charset=utf-8',
-      'cache-control': 'no-store',
-    });
-    response.end(request.method === 'HEAD' ? undefined : body);
+    void sendSnapshot<ManifestFile[]>(request, response, 'manifest', (files, at) => ({
+      files,
+      at,
+    }));
     return;
   }
 
   if (pathname === EXTERNAL_MEDIA_PATH) {
-    response.writeHead(200, {
-      'content-type': 'application/json; charset=utf-8',
-      'cache-control': 'no-store',
-    });
-    const body = JSON.stringify({ externalMedia: { connected: dataMountsConnected(dataRoots) } });
-    response.end(request.method === 'HEAD' ? undefined : body);
+    void sendSnapshot<boolean>(request, response, 'media', (connected) => ({
+      externalMedia: { connected },
+    }));
     return;
   }
 
-  try {
-    const dataRequest = dataFileFromRequestUrl(request.url);
-    if (dataRequest) {
-      sendFile(request, response, resolveDataFile({ dataRoots, ...dataRequest }));
-      return;
-    }
-    const requested = servedFileFromRequestUrl(request.url);
-    if (!requested) {
-      notFound(response);
-      return;
-    }
-    sendFile(
-      request,
-      response,
-      resolveServedFile({ engineeringRoot: config.engineeringRoot, ...requested }),
-    );
-  } catch {
-    if (!response.headersSent) notFound(response);
-    else response.destroy();
+  const dataRequest = dataFileFromRequestUrl(request.url);
+  const requested = dataRequest ? null : servedFileFromRequestUrl(request.url);
+  if (dataRequest) {
+    void sendResolved(request, response, {
+      op: 'data',
+      mount: dataRequest.mount,
+      relativeFile: dataRequest.relativeFile,
+    });
+  } else if (requested) {
+    void sendResolved(request, response, {
+      op: 'served',
+      idName: requested.id,
+      relativeFile: requested.relativeFile,
+    });
+  } else {
+    notFound(response);
   }
 });
+
+/** 走査の結果が出るまで待つ上限。待つ間もloopは止まらない */
+const SNAPSHOT_WAIT_MS = 5000;
+
+function sendJson(
+  request: http.IncomingMessage,
+  response: http.ServerResponse,
+  body: string,
+  scannedAt: number,
+): void {
+  response.writeHead(200, {
+    'content-type': 'application/json; charset=utf-8',
+    'cache-control': 'no-store',
+    // 一覧がいつの走査の結果か（epoch ms）
+    'x-illustrate-scanned-at': String(scannedAt),
+  });
+  response.end(request.method === 'HEAD' ? undefined : body);
+}
+
+function unavailable(response: http.ServerResponse, text: string): void {
+  if (response.destroyed || response.headersSent) return;
+  response.writeHead(503, { 'content-type': 'text/plain; charset=utf-8', 'retry-after': '2' });
+  response.end(text);
+}
+
+async function sendSnapshot<T>(
+  request: http.IncomingMessage,
+  response: http.ServerResponse,
+  kind: 'manifest' | 'media',
+  toBody: (value: T, at: number) => unknown,
+): Promise<void> {
+  const snapshot = await scan.ready<T>(kind, SNAPSHOT_WAIT_MS);
+  if (!snapshot) return unavailable(response, 'Not scanned yet');
+  sendJson(request, response, JSON.stringify(toBody(snapshot.value, snapshot.at)), snapshot.at);
+}
+
+async function sendIndex(
+  request: http.IncomingMessage,
+  response: http.ServerResponse,
+): Promise<void> {
+  const snapshot = await scan.ready<IllustrationEntry[]>('index', SNAPSHOT_WAIT_MS);
+  if (!snapshot) return unavailable(response, 'Index unavailable');
+  const entries = snapshot.value;
+  issueTitles?.request([...new Set(entries.map((entry) => entry.id))]);
+  const body = JSON.stringify(
+    entries.map((entry) => {
+      const issueTitle = issueTitles?.titleOf(entry.id);
+      return issueTitle ? { ...entry, issueTitle } : entry;
+    }),
+  );
+  sendJson(request, response, body, snapshot.at);
+}
+
+/** path解決（realpath・lstat・stat）はworkerで行う。Driveが詰まっていれば、時間切れで504を返す */
+async function sendResolved(
+  request: http.IncomingMessage,
+  response: http.ServerResponse,
+  job:
+    | { op: 'served'; idName: string; relativeFile: string }
+    | { op: 'data'; mount: string; relativeFile: string },
+): Promise<void> {
+  const resolved = await scan.resolveFile(job);
+  if (response.destroyed) return;
+  if (!resolved.ok) {
+    if (resolved.timeout) {
+      response.writeHead(504, { 'content-type': 'text/plain; charset=utf-8' });
+      response.end('Drive is slow');
+    } else {
+      notFound(response);
+    }
+    return;
+  }
+  sendFile(request, response, resolved);
+}
 
 // 読み取りの失敗（ETIMEDOUT・ENOENTなど）で落ちない。応答の前なら404、始めた後なら接続を閉じる
 function sendFile(
   request: http.IncomingMessage,
   response: http.ServerResponse,
-  file: { absolutePath: string; extension: string },
+  file: { absolutePath: string; extension: string; size: number },
 ): void {
-  const stats = statSync(file.absolutePath);
+  const stats = { size: file.size };
   let range: { start: number; end: number } | null;
   try {
     range = requestedRange(request.headers.range, stats.size);

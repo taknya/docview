@@ -52,6 +52,8 @@ const RUNTIME_FILES = [
   'cockpit-folder.ts',
   'cockpit-model.js',
   'index-scan.ts',
+  'scan-service.ts',
+  'scan-worker.ts',
   'issue-titles.ts',
   'viewer.html',
   'viewer-model.js',
