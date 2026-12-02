@@ -383,6 +383,7 @@ test('installはruntimeのfileだけをcopyし、copyした先で単独に起動
     'cockpit-assets.ts',
     'cockpit-folder.ts',
     'cockpit-model.js',
+    'cockpit.html',
     'index-scan.ts',
     'issue-titles.ts',
     'manifest.json',

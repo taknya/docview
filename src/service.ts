@@ -45,13 +45,14 @@ const ILLUSTRATE_CONFIG_SCHEMA = 3;
 const DEFAULT_ILLUSTRATE_PORT = 41783;
 
 const SOURCE_DIRECTORY = path.dirname(fileURLToPath(import.meta.url));
-/** runtime directoryへcopyするfile。互いだけをimportし、単独の`node runtime-server.ts`で動く。viewer.htmlとviewer-model.jsはブラウザへ返す */
+/** runtime directoryへcopyするfile。互いだけをimportし、単独の`node runtime-server.ts`で動く。viewer.html・viewer-model.js・cockpit.html・cockpit-model.jsはブラウザへ返す */
 const RUNTIME_FILES = [
   'runtime-server.ts',
   'path-policy.ts',
   'cockpit-folder.ts',
   'cockpit-assets.ts',
   'cockpit-model.js',
+  'cockpit.html',
   'index-scan.ts',
   'scan-service.ts',
   'scan-worker.ts',

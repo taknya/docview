@@ -74,6 +74,11 @@ const VIEWER_ASSETS: Record<string, { body: Buffer; type: string }> = {
     body: readFileSync(new URL('./viewer-model.js', import.meta.url)),
     type: 'text/javascript; charset=utf-8',
   },
+  // コックピット本体。共有ドライブの`Projects/P-SOL-15/index.html`（手コピー）より先に返す＝repoの`cockpit.html`が常に正本
+  '/P-SOL-15/index.html': {
+    body: readFileSync(new URL('./cockpit.html', import.meta.url)),
+    type: 'text/html; charset=utf-8',
+  },
   '/__cockpit/model.js': {
     body: readFileSync(new URL('./cockpit-model.js', import.meta.url)),
     type: 'text/javascript; charset=utf-8',
