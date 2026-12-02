@@ -61,11 +61,12 @@ export interface LinearIssue {
 //   決めないと: <1行>
 //   状況: <1〜2行>
 //   選択肢:
-//   1 | <名前> | <説明> | 費用: <…> | 期間: <…> | リスク: <…>
+//   1 | <名前> | <説明> | リスク: <…>
 //   推奨: <番号> | <理由1行>
 //   資料: <表示名> | <URL>   （複数行可）
 //   画像: <選択肢番号> | <viewerのパス>   （任意）
-//   工数: <選択肢番号> | <数値>   （任意）
+//
+// 旧書式の `費用:`・`期間:`（選択肢の行）と `工数:` の行は、画面に出さなくなったので、読んでも捨てる（書いても壊れない）。
 
 export interface DecisionBlock {
   ifUndecided?: string;
@@ -73,17 +74,14 @@ export interface DecisionBlock {
   options: {
     name: string;
     desc: string;
-    cost?: string;
-    time?: string;
     risk?: string;
     image?: string;
-    effort?: number;
   }[];
   rec?: { option: number; why: string };
   links: { label: string; href: string }[];
 }
 
-const LABELS = ['決めないと', '状況', '選択肢', '推奨', '資料', '画像', '工数'] as const;
+const LABELS = ['決めないと', '状況', '選択肢', '推奨', '資料', '画像', '工数'] as const; // 工数は旧書式（読み捨てる。ラベルとして残すのは、前の欄の続きの行と取り違えないため）;
 const LABEL_LINE = new RegExp(`^\\s*(${LABELS.join('|')})\\s*[:：]\\s*(.*)$`);
 const OPTION_LINE = /^\s*(\d+)\s*[|｜]\s*(.*)$/;
 const FIELD = /^(費用|期間|リスク)\s*[:：]\s*(.*)$/;
@@ -122,9 +120,8 @@ export function parseDecisionBlock(text: string): DecisionBlock | null {
       const field = FIELD.exec(part);
       if (field) {
         const value = (field[2] ?? '').trim();
-        if (field[1] === '費用') option.cost = value;
-        else if (field[1] === '期間') option.time = value;
-        else option.risk = value;
+        // 旧書式の費用・期間は捨てる
+        if (field[1] === 'リスク') option.risk = value;
       } else if (!option.desc) option.desc = part;
     }
     return option;
@@ -156,17 +153,6 @@ export function parseDecisionBlock(text: string): DecisionBlock | null {
     if (!option) throw new Error(`画像の選択肢番号が選択肢にありません: ${line}`);
     option.image = value.trim();
   }
-  for (const line of sections.get('工数') ?? []) {
-    if (!line) continue;
-    const [num = '', value = ''] = line.split(SPLIT);
-    const option = options[Number(num.trim()) - 1];
-    const effort = Number(value.trim());
-    if (!option) throw new Error(`工数の選択肢番号が選択肢にありません: ${line}`);
-    if (!value.trim() || !Number.isFinite(effort) || effort < 0)
-      throw new Error(`工数が数値ではありません: ${line}`);
-    option.effort = effort;
-  }
-
   const one = (name: string) => (sections.get(name) ?? []).join(' ').trim() || undefined;
   return {
     ifUndecided: one('決めないと'),
@@ -347,10 +333,7 @@ export function buildDecisionFiles(
       return {
         name: b?.name ?? name,
         desc: b?.desc || undefined,
-        cost: b?.cost || undefined,
-        time: b?.time || undefined,
         cons: b?.risk ? [b.risk] : undefined,
-        effort: b?.effort,
         image,
       };
     });

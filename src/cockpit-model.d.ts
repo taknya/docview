@@ -7,10 +7,7 @@ export interface CardOption {
   n: number;
   name: string;
   desc?: string;
-  cost?: string;
-  time?: string;
   risk?: Risk;
-  effort?: number;
   pros: string[];
   cons: string[];
   image?: Resolved;

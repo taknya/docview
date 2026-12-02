@@ -85,20 +85,11 @@ function option(raw, index, path) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) fail(path, 'オブジェクトではありません');
   const risk = text(raw.risk, `${path}.risk`);
   if (risk !== undefined && !RISKS.includes(risk)) fail(`${path}.risk`, 'low / mid / high のどれかです');
-  let effort;
-  if (raw.effort !== undefined && raw.effort !== null) {
-    if (typeof raw.effort !== 'number' || !Number.isFinite(raw.effort) || raw.effort < 0)
-      fail(`${path}.effort`, '0以上の数値ではありません');
-    effort = raw.effort;
-  }
   return {
     n: index + 1,
     name: text(raw.name, `${path}.name`, { required: true }),
     desc: text(raw.desc, `${path}.desc`),
-    cost: text(raw.cost, `${path}.cost`),
-    time: text(raw.time, `${path}.time`),
     risk,
-    effort,
     pros: textList(raw.pros, `${path}.pros`),
     cons: textList(raw.cons, `${path}.cons`),
     image: imageSource(raw.image, `${path}.image`),
@@ -259,7 +250,7 @@ export function contentFingerprint(card) {
   return hash(
     JSON.stringify([
       card.ask,
-      card.options.map((o) => [o.name, o.desc, o.cost, o.time, o.risk, o.effort, o.pros, o.cons, o.image?.url]),
+      card.options.map((o) => [o.name, o.desc, o.risk, o.pros, o.cons, o.image?.url]),
       card.recommend ? [card.recommend.option, card.recommend.why] : null,
       card.see.map((s) => [s.name, s.url, s.tag, s.thumb?.url]),
     ]),

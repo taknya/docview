@@ -60,7 +60,9 @@ test('正しいJSONはカードになり、参照するfileは種類と配信URL
   const card = result.card;
   assert.equal(card.id, 'sapilio-183');
   assert.equal(card.options[0]?.name, '載せる');
-  assert.equal(card.options[1]?.cost, undefined, '足りない項目は補わない');
+  assert.equal(card.options[1]?.desc, undefined, '足りない項目は補わない');
+  // 旧いJSONの費用・期間・工数は、入っていても壊れず、カードに載せない
+  for (const key of ['cost', 'time', 'effort']) assert.equal(key in (card.options[0] ?? {}), false);
   assert.deepEqual(card.see[0], {
     name: 'モック',
     kind: 'html',

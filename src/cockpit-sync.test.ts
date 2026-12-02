@@ -73,8 +73,14 @@ const events = (text?: string): ItemEvent[] => [
 test('書式ブロックを読む', () => {
   const block = parseDecisionBlock(BLOCK);
   assert.equal(block?.options.length, 2);
-  assert.equal(block?.options[0]?.cost, '追加なし');
-  assert.equal(block?.options[1]?.effort, 1.5);
+  // 旧書式の費用・期間・工数は読み捨てる（書いても壊れず、desc・riskにも混ざらない）
+  assert.deepEqual(block?.options[0], {
+    name: '今すぐ merge する',
+    desc: '続けて切り替える',
+    risk: '数分、古い画面になる',
+    image: '/SOL-2209/panel.png',
+  });
+  assert.deepEqual(Object.keys(block?.options[1] ?? {}).sort(), ['desc', 'name', 'risk']);
   assert.deepEqual(block?.rec, { option: 1, why: '決めた方式で、CIが緑' });
   assert.equal(parseDecisionBlock('ただの文章'), null);
   assert.throws(() => parseDecisionBlock('選択肢:\n1 | a'), /2つ以上/);
@@ -117,14 +123,18 @@ test('書式つきのitemから、画面の検証を通るJSONを作る', () => 
   assert.equal(file.name, 'sapilio-185.json');
   assert.equal(parseDecision(serialize(file.json), file.name).ok, true);
   const json = file.json as {
-    options: { image?: string; effort?: number; cons?: string[] }[];
+    options: { image?: string; cons?: string[] }[];
     see: { src: string }[];
     links: { label: string }[];
     since: string;
     ifUndecided: string;
   };
   assert.equal(json.options[0]?.image, '/SOL-2209/panel.png');
-  assert.equal(json.options[1]?.effort, 1.5);
+  for (const o of json.options)
+    assert.deepEqual(
+      Object.keys(o).filter((k) => ['cost', 'time', 'effort'].includes(k)),
+      [],
+    );
   assert.deepEqual(json.options[0]?.cons, ['数分、古い画面になる']);
   assert.deepEqual(
     json.see.map((s) => s.src),
@@ -143,7 +153,7 @@ test('書式が無い・壊れたitemは、問いと選択肢の名前だけで�
   const file = plain.files[0]!;
   assert.equal(parseDecision(serialize(file.json), file.name).ok, true);
   const json = file.json as {
-    options: { name: string; cost?: string }[];
+    options: { name: string }[];
     issue?: unknown;
     ifUndecided?: string;
   };
@@ -151,7 +161,6 @@ test('書式が無い・壊れたitemは、問いと選択肢の名前だけで�
     json.options.map((o) => o.name),
     ['今すぐ merge する', '直す点を伝える'],
   );
-  assert.equal(json.options[0]?.cost, undefined);
   assert.equal(json.issue, undefined);
   assert.equal(json.ifUndecided, undefined);
 
@@ -192,9 +201,10 @@ test('置き場：書き、同じ内容は書き直さず、Needs youで無く�
   const target = path.join(dir, 'decisions', 'sapilio-185.json');
   const old = new Date(Date.now() - 60_000);
   utimesSync(target, old, old);
+  const before = statSync(target).mtimeMs; // 設定した時刻の丸め（ms未満）に依らず、書き直していないかだけを比べる
   const second = syncDirectory(dir, built, new Set([185]));
   assert.deepEqual(second.unchanged, ['sapilio-185.json']);
-  assert.equal(Math.floor(statSync(target).mtimeMs), Math.floor(old.getTime()));
+  assert.equal(statSync(target).mtimeMs, before);
   assert.equal(readFileSync(target, 'utf8'), serialize(built[0]!.json));
 });
 
