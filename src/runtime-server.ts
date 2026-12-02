@@ -5,7 +5,7 @@ import { createReadStream, readFileSync } from 'node:fs';
 import http from 'node:http';
 import { pipeline } from 'node:stream';
 
-import type { ManifestFile } from './cockpit-folder.ts';
+import type { ManifestLists } from './cockpit-folder.ts';
 import type { IllustrationEntry } from './index-scan.ts';
 import { createIssueTitles, linearTitleSource } from './issue-titles.ts';
 import { type DataRoots, dataFileFromRequestUrl, servedFileFromRequestUrl } from './path-policy.ts';
@@ -189,9 +189,15 @@ const server = http.createServer((request, response) => {
   // コックピットの置き場の一覧。画面はこれを短い間隔で見て、変わったら読み直す（保存するだけで更新される）
   if (pathname === COCKPIT_MANIFEST_PATH) {
     // カードが指す資料のfileの更新時刻（assets）は、別のworkerの前回の結果を添える。まだ無ければnull（待たない）
-    void sendSnapshot<ManifestFile[]>(request, response, 'manifest', (files, at) => {
+    void sendSnapshot<ManifestLists>(request, response, 'manifest', (lists, at) => {
       const assets = scan.assets();
-      return { files, at, assets: assets?.value ?? null, assetsAt: assets?.at ?? null };
+      return {
+        files: lists.files,
+        notes: lists.notes,
+        at,
+        assets: assets?.value ?? null,
+        assetsAt: assets?.at ?? null,
+      };
     });
     return;
   }

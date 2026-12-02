@@ -10,7 +10,7 @@ import { statSync } from 'node:fs';
 import { parentPort, workerData } from 'node:worker_threads';
 
 import { createAssetScanner } from './cockpit-assets.ts';
-import { listDecisionFiles } from './cockpit-folder.ts';
+import { listManifest } from './cockpit-folder.ts';
 import { createIllustrationIndex } from './index-scan.ts';
 import {
   type DataRoots,
@@ -69,7 +69,7 @@ if (data.kind === 'index') {
   const index = createIllustrationIndex({ engineeringRoot: data.engineeringRoot });
   void loop(() => index.list(), 'index');
 } else if (data.kind === 'manifest') {
-  void loop(() => listDecisionFiles(data.engineeringRoot), 'manifest');
+  void loop(() => listManifest(data.engineeringRoot), 'manifest');
 } else if (data.kind === 'assets') {
   // カードの資料のfileは数が多くなりうるので、一覧（manifest）とは別のworkerで、ゆっくり走査する
   const assets = createAssetScanner({ engineeringRoot: data.engineeringRoot });

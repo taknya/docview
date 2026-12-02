@@ -11,7 +11,7 @@ import { Worker } from 'node:worker_threads';
 
 import type { IllustrationEntry } from './index-scan.ts';
 import type { CardAssets } from './cockpit-assets.ts';
-import type { ManifestFile } from './cockpit-folder.ts';
+import type { ManifestLists } from './cockpit-folder.ts';
 import type { DataRoots } from './path-policy.ts';
 import type { ResolveJob, ResolveReply, ScanWorkerData, WorkerKind } from './scan-worker.ts';
 
@@ -234,7 +234,7 @@ export function createScanService(options: ScanServiceOptions) {
 
   return {
     index: () => snapshot<IllustrationEntry[]>('index'),
-    manifest: () => snapshot<ManifestFile[]>('manifest'),
+    manifest: () => snapshot<ManifestLists>('manifest'),
     assets: () => snapshot<CardAssets>('assets'),
     externalMediaConnected: () => snapshot<boolean>('media'),
     ready,

@@ -112,7 +112,35 @@ function seeEntry(raw, path) {
   };
 }
 
-/** decisions/のfile名（拡張子なし）。カードのid */
+/** 資料（see）の一覧。無ければ空 */
+function seeList(raw) {
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw)) fail('see', '配列ではありません');
+  return raw.map((x, i) => seeEntry(x, `see[${i}]`));
+}
+
+/** 資料リンクの一覧。無ければ空 */
+function linkList(raw) {
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw)) fail('links', '配列ではありません');
+  return raw.map((l, i) => ({
+    label: text(l?.label, `links[${i}].label`, { required: true }),
+    href: linkHref(l?.href, `links[${i}].href`),
+  }));
+}
+
+/** issue（任意。{ no, title?, url? }）。無ければundefined */
+function issueOf(raw) {
+  if (raw === undefined || raw === null) return undefined;
+  if (typeof raw !== 'object' || Array.isArray(raw)) fail('issue', 'オブジェクトではありません（{ no, title?, url? }）');
+  const no = text(raw.no, 'issue.no', { required: true });
+  if (!/^SOL-[1-9][0-9]*$/.test(no)) fail('issue.no', 'SOL-N の形ではありません');
+  const url = text(raw.url, 'issue.url');
+  if (url !== undefined) linkHref(url, 'issue.url');
+  return { no, title: text(raw.title, 'issue.title'), url };
+}
+
+/** decisions/・notes/のfile名（拡張子なし）。カードのid */
 export function idFromFileName(fileName) {
   return fileName.replace(/\.json$/i, '');
 }
@@ -131,18 +159,7 @@ export function parseDecision(source, fileName) {
     }
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) fail('(file)', 'オブジェクトではありません');
     if (!Number.isSafeInteger(raw.item) || raw.item <= 0) fail('item', 'Orcaのitem番号（正の整数）が要ります');
-    // issueは任意（Linearのissueに紐づかない件もある）
-    let issue;
-    if (raw.issue !== undefined && raw.issue !== null) {
-      const issueRaw = raw.issue;
-      if (typeof issueRaw !== 'object' || Array.isArray(issueRaw))
-        fail('issue', 'オブジェクトではありません（{ no, title?, url? }）');
-      const no = text(issueRaw.no, 'issue.no', { required: true });
-      if (!/^SOL-[1-9][0-9]*$/.test(no)) fail('issue.no', 'SOL-N の形ではありません');
-      const issueUrl = text(issueRaw.url, 'issue.url');
-      if (issueUrl !== undefined) linkHref(issueUrl, 'issue.url');
-      issue = { no, title: text(issueRaw.title, 'issue.title'), url: issueUrl };
-    }
+    const issue = issueOf(raw.issue); // 任意（Linearのissueに紐づかない件もある）
     if (!Array.isArray(raw.options) || raw.options.length < 2)
       fail('options', '選択肢が2つ以上要ります');
     if (raw.options.length > 4) fail('options', '選択肢は4つまでです');
@@ -160,21 +177,12 @@ export function parseDecision(source, fileName) {
       if (typeof raw.since !== 'string' || Number.isNaN(t)) fail('since', '日時（ISO 8601）ではありません');
       since = t;
     }
-    const see = Array.isArray(raw.see) ? raw.see.map((s, i) => seeEntry(s, `see[${i}]`)) : [];
-    if (raw.see !== undefined && !Array.isArray(raw.see)) fail('see', '配列ではありません');
-    const links = [];
-    if (raw.links !== undefined && raw.links !== null) {
-      if (!Array.isArray(raw.links)) fail('links', '配列ではありません');
-      raw.links.forEach((l, i) => {
-        links.push({
-          label: text(l?.label, `links[${i}].label`, { required: true }),
-          href: linkHref(l?.href, `links[${i}].href`),
-        });
-      });
-    }
+    const see = seeList(raw.see);
+    const links = linkList(raw.links);
     return {
       ok: true,
       card: {
+        kind: 'decision',
         id: idFromFileName(fileName),
         file: fileName,
         item: raw.item,
@@ -197,10 +205,99 @@ export function parseDecision(source, fileName) {
   }
 }
 
+/** 説明・資料のカードの本文の行数の上限（要点は1〜3行） */
+export const NOTE_POINTS_MAX = 3;
+
+/**
+ * notes/*.jsonを検証して、説明・資料のカードにする。決める操作は無い（選択肢・推奨は持たない）。
+ * 戻り値は`parseDecision`と同じ形（card.kind === 'note'）。idは決定カードと重ならないよう`note:`を付け、
+ * fileは`notes/<file名>`（manifestの印・資料の更新時刻のキーと同じ）。
+ */
+export function parseNote(source, fileName) {
+  try {
+    let raw;
+    try {
+      raw = JSON.parse(source);
+    } catch {
+      fail('(file)', 'JSONとして読めません');
+    }
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) fail('(file)', 'オブジェクトではありません');
+    if (!Number.isSafeInteger(raw.item) || raw.item <= 0) fail('item', 'Orcaのitem番号（正の整数）が要ります');
+    const points = textList(raw.points, 'points');
+    if (points.length < 1 || points.length > NOTE_POINTS_MAX) fail('points', `要点は1〜${NOTE_POINTS_MAX}行です`);
+    let since;
+    if (raw.since !== undefined && raw.since !== null) {
+      const t = Date.parse(raw.since);
+      if (typeof raw.since !== 'string' || Number.isNaN(t)) fail('since', '日時（ISO 8601）ではありません');
+      since = t;
+    }
+    return {
+      ok: true,
+      card: {
+        kind: 'note',
+        id: `note:${idFromFileName(fileName)}`,
+        file: `notes/${fileName}`,
+        item: raw.item,
+        owner: text(raw.owner, 'owner', { required: true }),
+        issue: issueOf(raw.issue),
+        title: text(raw.title, 'title', { required: true }),
+        points,
+        image: imageSource(raw.image, 'image'),
+        since,
+        see: seeList(raw.see),
+        links: linkList(raw.links),
+        // 決定カードと同じ形で扱える部分（選択肢・推奨は無い）
+        context: [],
+        changes: [],
+        options: [],
+      },
+    };
+  } catch (error) {
+    if (error instanceof Invalid) return { ok: false, error: error.message, file: fileName };
+    throw error;
+  }
+}
+
+/** カードの題：決定カードは問い、説明・資料のカードは題 */
+export function cardTitle(card) {
+  return card.kind === 'note' ? card.title : card.ask;
+}
+
+/** 新しい順（同じ時刻はbot名・item番号・id）に並べる。時刻の無いものは最後 */
+export function sortNotes(notes) {
+  return [...notes].sort(
+    (a, b) =>
+      (b.since ?? -Infinity) - (a.since ?? -Infinity) ||
+      (a.owner < b.owner ? -1 : a.owner > b.owner ? 1 : 0) ||
+      a.item - b.item ||
+      (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+  );
+}
+
+/**
+ * 「決めた」「既読にした」の記録（id → { m: 記録した時のfileの更新時刻 }）の判定。
+ * fileが書き直された（更新時刻が変わった）ら、記録は無効＝決め直し・未読に戻る。
+ */
+export function isMarked(record, id, mtime) {
+  const e = record?.[id];
+  return e !== undefined && e !== null && e.m === mtime;
+}
+
+/** 説明・資料のカードを、未読（新しい順）と既読（新しい順）に分ける */
+export function splitNotes(notes, read, mtimes) {
+  const sorted = sortNotes(notes);
+  return {
+    unread: sorted.filter((n) => !isMarked(read, n.id, mtimes[n.file])),
+    read: sorted.filter((n) => isMarked(read, n.id, mtimes[n.file])),
+  };
+}
+
 /** manifestの内容から、変更の有無を比べるための印。名前・大きさ・更新時刻のどれかが変われば変わる */
 export function signatureOf(manifest) {
-  return (manifest?.files ?? [])
-    .map((f) => `${f.name}:${f.size}:${f.mtimeMs}`)
+  return [
+    ...(manifest?.files ?? []).map((f) => `${f.name}:${f.size}:${f.mtimeMs}`),
+    ...(manifest?.notes ?? []).map((f) => `notes/${f.name}:${f.size}:${f.mtimeMs}`),
+  ]
     .sort()
     .join('|');
 }
@@ -247,6 +344,16 @@ function hash(textValue) {
 
 /** カードの内容の指紋：問い・選択肢・推奨・資料の一覧。状況の文や待ち始めの日時が変わっても変わらない */
 export function contentFingerprint(card) {
+  if (card.kind === 'note')
+    return hash(
+      JSON.stringify([
+        card.title,
+        card.points,
+        card.image?.url ?? null,
+        card.see.map((x) => [x.name, x.url, x.tag, x.thumb?.url]),
+        card.links.map((l) => [l.label, l.href]),
+      ]),
+    );
   return hash(
     JSON.stringify([
       card.ask,

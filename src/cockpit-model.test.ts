@@ -7,14 +7,19 @@ import test from 'node:test';
 import { listDecisionFiles } from './cockpit-folder.ts';
 import {
   compareSeen,
+  cardTitle,
   contentFingerprint,
   groupByOwner,
+  isMarked,
   itemLabel,
   parseDecision,
+  parseNote,
   planNotices,
   resolveSource,
   seenSnapshot,
   signatureOf,
+  sortNotes,
+  splitNotes,
   tabIconHref,
   tabIconSvg,
   tabTitle,
@@ -363,4 +368,114 @@ test('通知：表のタブ・未許可・最初の読み込みでは出さず�
       0,
     );
   }
+});
+
+const note = () => ({
+  item: 253,
+  owner: 'sapilio-product',
+  issue: { no: 'SOL-2200', title: '説明の例' },
+  title: '書影の仕様を図にまとめました',
+  points: ['子issueは5つ', '足した判断は6件'],
+  image: '/SOL-2200/overview.png',
+  since: '2026-12-02T01:00:00Z',
+  see: [{ name: '仕様', src: '/SOL-2200/spec.html', image: '/SOL-2200/thumb.png' }],
+  links: [{ label: 'PR #1', href: 'https://github.com/example/product/pull/1' }],
+});
+const parseN = (value: unknown, name = 'sapilio-product-253.json') =>
+  parseNote(JSON.stringify(value), name);
+
+test('説明・資料：カードになり、idは決定カードと重ならず、fileはnotes/の下', () => {
+  const result = parseN(note());
+  assert.ok(result.ok);
+  if (!result.ok) return;
+  const card = result.card;
+  assert.equal(card.kind, 'note');
+  assert.equal(card.id, 'note:sapilio-product-253');
+  assert.equal(card.file, 'notes/sapilio-product-253.json');
+  assert.equal(cardTitle(card), '書影の仕様を図にまとめました');
+  assert.equal(itemLabel(card), 'sapilio-product #253');
+  assert.deepEqual(card.points, ['子issueは5つ', '足した判断は6件']);
+  assert.equal(card.image?.url, '/SOL-2200/overview.png');
+  assert.equal(card.see[0]?.thumb?.url, '/SOL-2200/thumb.png');
+  assert.deepEqual(card.options, []);
+  // 同じbot×itemの決定カードとも、idが別
+  const decision = parseDecision(
+    JSON.stringify({ ...valid(), item: 253, owner: 'sapilio-product' }),
+    'sapilio-product-253.json',
+  );
+  assert.ok(decision.ok);
+  if (decision.ok) assert.notEqual(decision.card.id, card.id);
+});
+
+test('説明・資料：題・要点・item・日時・資料が不正なら、理由つきで読めない', () => {
+  const bad = (mutate: (v: ReturnType<typeof note>) => void) => {
+    const v = note();
+    mutate(v);
+    return parseN(v);
+  };
+  const reason = (r: ReturnType<typeof parseN>) => (r.ok ? '' : r.error);
+  assert.match(reason(bad((v) => ((v as { title: unknown }).title = ''))), /title/);
+  assert.match(reason(bad((v) => (v.points = []))), /要点は1〜3行/);
+  assert.match(reason(bad((v) => (v.points = ['a', 'b', 'c', 'd']))), /要点は1〜3行/);
+  assert.match(reason(bad((v) => ((v as { item: unknown }).item = 0))), /item/);
+  assert.match(reason(bad((v) => (v.since = 'きのう'))), /since/);
+  assert.match(reason(bad((v) => (v.image = '/SOL-2200/x.html'))), /image/);
+  assert.match(
+    reason(bad((v) => (v.see = [{ name: 'x', src: 'http://evil/x.html' } as never]))),
+    /see\[0\]/,
+  );
+  assert.match(reason(parseNote('{', 'x.json')), /JSONとして読めません/);
+});
+
+test('説明・資料：新しい順に並び、既読は別に分かれ、fileが書き直されたら未読に戻る', () => {
+  const make = (item: number, since: string, owner = 'a') => {
+    const r = parseN({ ...note(), item, owner, since }, `${owner}-${item}.json`);
+    if (!r.ok) throw new Error(r.error);
+    return r.card;
+  };
+  const n1 = make(1, '2026-12-01T00:00:00Z');
+  const n2 = make(2, '2026-12-03T00:00:00Z');
+  const n3 = make(3, '2026-12-02T00:00:00Z', 'b');
+  assert.deepEqual(
+    sortNotes([n1, n2, n3]).map((n) => n.item),
+    [2, 3, 1],
+  );
+  const mtimes = { [n1.file]: 100, [n2.file]: 200, [n3.file]: 300 };
+  let read = { [n2.id]: { m: 200 } };
+  assert.deepEqual(
+    splitNotes([n1, n2, n3], read, mtimes).unread.map((n) => n.item),
+    [3, 1],
+  );
+  assert.deepEqual(
+    splitNotes([n1, n2, n3], read, mtimes).read.map((n) => n.item),
+    [2],
+  );
+  // fileが書き直されたら（更新時刻が変わったら）未読に戻る
+  assert.equal(isMarked(read, n2.id, 200), true);
+  assert.equal(isMarked(read, n2.id, 201), false);
+  assert.equal(isMarked({}, n2.id, 200), false);
+  assert.equal(isMarked(undefined, n2.id, undefined), false);
+  read = {};
+  assert.equal(splitNotes([n1, n2, n3], read, mtimes).read.length, 0);
+});
+
+test('説明・資料：指紋は題・要点・資料・画像で変わり、日時では変わらない。manifestの印はnotesも含む', () => {
+  const card = (v: ReturnType<typeof note>) => {
+    const r = parseN(v);
+    if (!r.ok) throw new Error(r.error);
+    return r.card;
+  };
+  const base = contentFingerprint(card(note()));
+  assert.equal(contentFingerprint(card({ ...note(), since: '2026-12-09T00:00:00Z' })), base);
+  assert.notEqual(contentFingerprint(card({ ...note(), title: '別の題' })), base);
+  assert.notEqual(contentFingerprint(card({ ...note(), points: ['違う'] })), base);
+  assert.notEqual(contentFingerprint(card({ ...note(), image: undefined as never })), base);
+  const files = [{ name: 'a.json', size: 1, mtimeMs: 10 }];
+  assert.notEqual(signatureOf({ files }), signatureOf({ files, notes: files }));
+  assert.notEqual(
+    signatureOf({ files, notes: files }),
+    signatureOf({ files, notes: [{ name: 'a.json', size: 1, mtimeMs: 11 }] }),
+  );
+  // decisions/a.json と notes/a.json は、別のfileとして数える
+  assert.notEqual(signatureOf({ files: [], notes: files }), signatureOf({ files, notes: [] }));
 });

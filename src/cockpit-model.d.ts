@@ -20,6 +20,7 @@ export interface SeeEntry {
   thumb?: Resolved;
 }
 export interface Card {
+  kind: 'decision';
   id: string;
   file: string;
   item: number;
@@ -38,6 +39,7 @@ export interface Card {
 export type ParseResult = { ok: true; card: Card } | { ok: false; error: string; file: string };
 export interface Manifest {
   files: { name: string; size: number; mtimeMs: number }[];
+  notes?: { name: string; size: number; mtimeMs: number }[];
   assets?: Record<string, AssetTimes> | null;
 }
 export const COCKPIT_BASE: string;
@@ -53,8 +55,8 @@ export interface SeenSnapshot {
   fp: string;
   a: AssetTimes | null;
 }
-export function contentFingerprint(card: Card): string;
-export function seenSnapshot(card: Card, assets: AssetTimes | null | undefined): SeenSnapshot;
+export function contentFingerprint(card: Card | NoteCard): string;
+export function seenSnapshot(card: Card | NoteCard, assets: AssetTimes | null | undefined): SeenSnapshot;
 export function compareSeen(
   seen: SeenSnapshot | null | undefined,
   current: SeenSnapshot,
@@ -77,3 +79,37 @@ export function planNotices(
   fire: { id: string; title: string; body: string; tag: string }[];
   notified: Record<string, string>;
 };
+export interface NoteCard {
+  kind: 'note';
+  id: string;
+  file: string;
+  item: number;
+  owner: string;
+  issue?: { no: string; title?: string; url?: string };
+  title: string;
+  points: string[];
+  image?: Resolved;
+  since?: number;
+  see: SeeEntry[];
+  links: { label: string; href: string }[];
+  context: string[];
+  changes: string[];
+  options: CardOption[];
+}
+export type NoteParseResult =
+  | { ok: true; card: NoteCard }
+  | { ok: false; error: string; file: string };
+export const NOTE_POINTS_MAX: number;
+export function parseNote(source: string, fileName: string): NoteParseResult;
+export function cardTitle(card: Card | NoteCard): string;
+export function sortNotes(notes: NoteCard[]): NoteCard[];
+export function isMarked(
+  record: Record<string, { m: number }> | null | undefined,
+  id: string,
+  mtime: number | undefined,
+): boolean;
+export function splitNotes(
+  notes: NoteCard[],
+  read: Record<string, { m: number }>,
+  mtimes: Record<string, number>,
+): { unread: NoteCard[]; read: NoteCard[] };

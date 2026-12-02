@@ -13,15 +13,18 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
-import { parseDecision } from './cockpit-model.js';
+import { parseDecision, parseNote } from './cockpit-model.js';
 import {
   buildDecisionFiles,
+  buildNoteFile,
   classifyReference,
   type Item,
   type ItemEvent,
   parseDecisionBlock,
+  parseNoteBlock,
   serialize,
   syncDirectory,
+  writeNotes,
   viewerPathOf,
 } from './cockpit-sync.ts';
 
@@ -217,4 +220,88 @@ test('--botを指定したときは、そのbotのJSONだけをdone/へ移す', 
   const report = syncDirectory(dir, [], new Set(), 'a');
   assert.deepEqual(report.moved, ['a-1.json']);
   assert.equal(existsSync(path.join(dir, 'decisions', 'b-2.json')), true);
+});
+
+const NOTE_BLOCK = `報告です。
+説明: 書影の仕様を図にまとめました
+要点: 子issueは5つに分けます
+  足した判断は6件です
+資料: 仕様 | http://localhost:41783/SOL-2209/spec.html
+資料: PR #1 | https://github.com/example/product/pull/1
+画像: /SOL-2209/overview.png
+
+ほかの文章。`;
+
+test('説明の書式ブロックを読む（Needs youの書式とは別。説明:の行が無ければnull）', () => {
+  const block = parseNoteBlock(NOTE_BLOCK);
+  assert.equal(block?.title, '書影の仕様を図にまとめました');
+  assert.deepEqual(block?.points, ['子issueは5つに分けます', '足した判断は6件です']);
+  assert.equal(block?.links.length, 2);
+  assert.equal(block?.image, '/SOL-2209/overview.png');
+  assert.equal(parseNoteBlock('ただの文章'), null);
+  assert.equal(parseNoteBlock(BLOCK), null, '決めてほしいことの書式は、説明ではない');
+  assert.throws(() => parseNoteBlock('説明: 題'), /要点は1〜3行/);
+  assert.throws(() => parseNoteBlock('説明:\n要点: a'), /題が空/);
+  assert.throws(
+    () => parseNoteBlock('説明: 題\n要点: a\n要点: b\n要点: c\n要点: d'),
+    /要点は1〜3行/,
+  );
+  assert.throws(() => parseNoteBlock('説明: 題\n要点: a\n資料: x | ftp://y'), /資料のURL/);
+  assert.throws(() => parseNoteBlock('説明: 題\n要点: a\n画像: /a.png\n画像: /b.png'), /画像は1つ/);
+});
+
+test('説明から notes/ のJSONを作る：Needs youでなくてよく、最新の説明のcommentを使い、画面と同じ検証に通る', () => {
+  const evs: ItemEvent[] = [
+    {
+      kind: 'commented',
+      data: { text: '説明: 古い題\n要点: 古い' },
+      at: Date.parse('2026-12-01T00:00:00Z'),
+    },
+    { kind: 'commented', data: { text: NOTE_BLOCK }, at: Date.parse('2026-12-02T03:00:00Z') },
+    {
+      kind: 'commented',
+      data: { text: '説明の無いcomment' },
+      at: Date.parse('2026-12-02T04:00:00Z'),
+    },
+  ];
+  const { file, warnings } = buildNoteFile(item({ status: 'in_progress' }), evs, undefined);
+  assert.deepEqual(warnings, []);
+  assert.equal(file.name, 'sapilio-185.json');
+  const checked = parseNote(serialize(file.json), file.name);
+  assert.ok(checked.ok);
+  if (!checked.ok) return;
+  assert.equal(checked.card.title, '書影の仕様を図にまとめました');
+  assert.equal(checked.card.since, Date.parse('2026-12-02T03:00:00Z'));
+  assert.equal(checked.card.see[0]?.url, '/SOL-2209/spec.html');
+  assert.equal(checked.card.links[0]?.label, 'PR #1');
+  assert.equal(checked.card.image?.url, '/SOL-2209/overview.png');
+  assert.throws(() => buildNoteFile(item(), events('ただの文章'), undefined), /説明のcomment/);
+  // 読めない画像は警告して除く
+  const bad = buildNoteFile(
+    item(),
+    [{ kind: 'commented', data: { text: '説明: 題\n要点: a\n画像: /SOL-1/x.html' }, at: 1 }],
+    undefined,
+  );
+  assert.match(bad.warnings[0] ?? '', /画像を読めません/);
+  assert.equal(bad.file.json.image, undefined);
+});
+
+test('notes/ に書く：同じ内容は書き直さず、検証に通らないものは書かない。decisions/には触れない', (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'sapilio-cockpit-notes-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const { file } = buildNoteFile(item(), events(NOTE_BLOCK), undefined);
+  const first = writeNotes(dir, [file]);
+  assert.deepEqual(first.written, ['sapilio-185.json']);
+  const target = path.join(dir, 'notes', 'sapilio-185.json');
+  const old = new Date(Date.now() - 60_000);
+  utimesSync(target, old, old);
+  const before = statSync(target).mtimeMs;
+  assert.deepEqual(writeNotes(dir, [file]).unchanged, ['sapilio-185.json']);
+  assert.equal(statSync(target).mtimeMs, before);
+  const broken = writeNotes(dir, [
+    { name: 'x-1.json', json: { item: 1, owner: 'x', title: 't', points: [] } },
+  ]);
+  assert.equal(broken.skipped.length, 1);
+  assert.equal(existsSync(path.join(dir, 'notes', 'x-1.json')), false);
+  assert.equal(existsSync(path.join(dir, 'decisions')), false);
 });

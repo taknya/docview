@@ -6,6 +6,8 @@ import path from 'node:path';
 
 export const COCKPIT_PROJECT = 'P-SOL-15';
 export const DECISIONS_DIRECTORY = 'decisions';
+/** 説明・資料のカード（決める必要の無いもの）の置き場 */
+export const NOTES_DIRECTORY = 'notes';
 
 export interface ManifestFile {
   name: string;
@@ -13,15 +15,33 @@ export interface ManifestFile {
   mtimeMs: number;
 }
 
-/** decisions/の実path。置き場が無ければnull */
-export function decisionsDirectory(engineeringRoot: string): string | null {
+/** 置き場（decisions/・notes/）の実path。置き場が無ければnull */
+export function cockpitDirectory(engineeringRoot: string, name: string): string | null {
   try {
     const root = realpathSync(path.resolve(engineeringRoot));
-    const directory = path.join(root, 'Projects', COCKPIT_PROJECT, DECISIONS_DIRECTORY);
+    const directory = path.join(root, 'Projects', COCKPIT_PROJECT, name);
     return lstatSync(directory).isDirectory() ? directory : null;
   } catch {
     return null;
   }
+}
+
+export function decisionsDirectory(engineeringRoot: string): string | null {
+  return cockpitDirectory(engineeringRoot, DECISIONS_DIRECTORY);
+}
+
+export function notesDirectory(engineeringRoot: string): string | null {
+  return cockpitDirectory(engineeringRoot, NOTES_DIRECTORY);
+}
+
+/** manifest：決定カード（files）と、説明・資料のカード（notes） */
+export interface ManifestLists {
+  files: ManifestFile[];
+  notes: ManifestFile[];
+}
+
+export function listManifest(engineeringRoot: string): ManifestLists {
+  return { files: listDecisionFiles(engineeringRoot), notes: listNoteFiles(engineeringRoot) };
 }
 
 /**
@@ -29,7 +49,14 @@ export function decisionsDirectory(engineeringRoot: string): string | null {
  * 隠しfile・symlink・directoryは含めない。置き場が無ければ空。
  */
 export function listDecisionFiles(engineeringRoot: string): ManifestFile[] {
-  const directory = decisionsDirectory(engineeringRoot);
+  return listJson(decisionsDirectory(engineeringRoot));
+}
+
+export function listNoteFiles(engineeringRoot: string): ManifestFile[] {
+  return listJson(notesDirectory(engineeringRoot));
+}
+
+function listJson(directory: string | null): ManifestFile[] {
   if (!directory) return [];
   const files: ManifestFile[] = [];
   for (const name of readdirSync(directory)) {

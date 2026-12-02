@@ -84,3 +84,31 @@ test('置き場が無ければ空', (t) => {
   t.after(() => rmSync(root, { recursive: true, force: true }));
   assert.deepEqual(createAssetScanner({ engineeringRoot: root }).scan(), {});
 });
+
+test('説明・資料のカード（notes/）の資料も走査する（キーはnotes/<file名>。画像も含む）', (t) => {
+  const { root, issue } = workspace();
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const notes = path.join(root, 'Projects', 'P-SOL-15', 'notes');
+  mkdirSync(notes);
+  writeFileSync(path.join(issue, 'spec.html'), '<p>spec</p>');
+  writeFileSync(path.join(issue, 'overview.png'), 'png');
+  const body = JSON.stringify({
+    item: 9,
+    owner: 'a',
+    title: '説明',
+    points: ['要点'],
+    image: '/SOL-7/overview.png',
+    see: [{ name: '仕様', src: '/SOL-7/spec.html' }],
+  });
+  assert.deepEqual(assetUrlsOf(body, 'a-9.json', true).sort(), [
+    '/SOL-7/overview.png',
+    '/SOL-7/spec.html',
+  ]);
+  writeFileSync(path.join(notes, 'a-9.json'), body);
+  const result = createAssetScanner({ engineeringRoot: root }).scan();
+  assert.deepEqual(Object.keys(result['notes/a-9.json'] ?? {}).sort(), [
+    '/SOL-7/overview.png',
+    '/SOL-7/spec.html',
+  ]);
+  assert.equal(typeof result['notes/a-9.json']?.['/SOL-7/spec.html'], 'number');
+});

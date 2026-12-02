@@ -32,6 +32,8 @@ async function startServer(t: TestContext, { slowFsMs = 0 }: { slowFsMs?: number
   writeFileSync(path.join(root, 'Issues', 'SOL-1', 'big.html'), `<p>${'x'.repeat(300_000)}</p>`);
   writeFileSync(path.join(root, 'Projects', 'P-SOL-15', 'decisions', 'x-1.json'), '{}');
   writeFileSync(path.join(root, 'Projects', 'P-SOL-15', 'index.html'), '<p>DRIVE-COPY</p>');
+  mkdirSync(path.join(root, 'Projects', 'P-SOL-15', 'notes'));
+  writeFileSync(path.join(root, 'Projects', 'P-SOL-15', 'notes', 'n-1.json'), '{}');
   const port = await freePort();
   const child: ChildProcess = spawn(process.execPath, [path.join(SOURCE, 'runtime-server.ts')], {
     env: {
@@ -84,6 +86,11 @@ test('平常：一覧・manifest・file配信が、前と同じ形で返る', as
   assert.deepEqual(
     (JSON.parse(manifest.body) as { files: { name: string }[] }).files.map((file) => file.name),
     ['x-1.json'],
+  );
+  // 説明・資料のカード（notes/）は、決定カード（files）とは別の欄に載る
+  assert.deepEqual(
+    (JSON.parse(manifest.body) as { notes: { name: string }[] }).notes.map((file) => file.name),
+    ['n-1.json'],
   );
 
   // コックピット本体は、共有ドライブの手コピー（ここでは中身の違うindex.html）より、repoのcockpit.htmlを返す

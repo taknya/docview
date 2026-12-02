@@ -1,6 +1,7 @@
 // コックピットの決定カード（`Projects/P-SOL-15/decisions/<bot>-<item番号>.json`）を、Orcaのitemから作る。
 //
 // 使い方：`bin/node tools/illustrate/src/cockpit-sync.ts [--bot <bot名。省略すると全bot>] [--out <P-SOL-15のdir>]`
+// 説明・資料のカード：`bin/node tools/illustrate/src/cockpit-sync.ts --item <item番号[,…]>`（下の「説明・資料の書式ブロック」）
 // itemを Needs you にした直後に呼ぶ（LLMは使わない・数秒）。
 //
 // - Needs you の各itemの最新のコメントの書式ブロック（決めないと／状況／選択肢／推奨／資料／画像／工数）から、JSONを作る。
@@ -22,7 +23,7 @@ import {
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { parseDecision, resolveSource } from './cockpit-model.js';
+import { NOTE_POINTS_MAX, parseDecision, parseNote, resolveSource } from './cockpit-model.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, '../../..');
@@ -79,6 +80,61 @@ export interface DecisionBlock {
   }[];
   rec?: { option: number; why: string };
   links: { label: string; href: string }[];
+}
+
+// ---- 説明・資料の書式ブロック（決める必要の無い説明。Needs youでなくても、どのitemのcommentにも付けられる） ----
+//
+//   説明: <題>
+//   要点: <1行>   （1〜3行。複数行可）
+//   資料: <表示名> | <URL>   （複数行可）
+//   画像: <viewerのパス（/SOL-N/… の画像かSVG）>   （任意・1つ）
+//
+// 決めてほしいことの書式（上）とは別。`説明:` の行があるcommentだけが対象で、`bin/node tools/illustrate/src/cockpit-sync.ts --item <番号>` で
+// notes/<bot>-<item>.json になる（itemのNeeds youの状態とは無関係。最新の説明のcommentが使われる）。
+
+export interface NoteBlock {
+  title: string;
+  points: string[];
+  links: { label: string; href: string }[];
+  image?: string;
+}
+
+const NOTE_LABELS = ['説明', '要点', '資料', '画像'] as const;
+const NOTE_LABEL_LINE = new RegExp(`^\\s*(${NOTE_LABELS.join('|')})\\s*[:：]\\s*(.*)$`);
+
+/** commentの説明ブロックを読む。`説明:` の行が無ければnull、あるのに壊れていればErrorを投げる */
+export function parseNoteBlock(text: string): NoteBlock | null {
+  const sections = new Map<string, string[]>();
+  let current: string | null = null;
+  for (const line of text.split('\n')) {
+    const label = NOTE_LABEL_LINE.exec(line);
+    if (label) {
+      current = label[1] as string;
+      sections.set(current, [...(sections.get(current) ?? []), (label[2] ?? '').trim()]);
+    } else if (current && line.trim()) {
+      sections.get(current)?.push(line.trim());
+    } else if (!line.trim()) {
+      current = null;
+    }
+  }
+  if (!sections.has('説明')) return null;
+
+  const title = (sections.get('説明') ?? []).join(' ').trim();
+  if (!title) throw new Error('説明の題が空です');
+  const points = (sections.get('要点') ?? []).filter(Boolean);
+  if (points.length < 1 || points.length > NOTE_POINTS_MAX)
+    throw new Error(`要点は1〜${NOTE_POINTS_MAX}行です（${points.length}行）`);
+  const links: NoteBlock['links'] = [];
+  for (const line of sections.get('資料') ?? []) {
+    if (!line) continue;
+    const [label = '', url = ''] = line.split(SPLIT);
+    if (!/^https?:\/\//.test(url.trim()) && !url.trim().startsWith('/'))
+      throw new Error(`資料のURLが読めません: ${line}`);
+    links.push({ label: label.trim(), href: url.trim() });
+  }
+  const images = (sections.get('画像') ?? []).filter(Boolean);
+  if (images.length > 1) throw new Error('画像は1つまでです');
+  return { title, points, links, image: images[0] };
 }
 
 const LABELS = ['決めないと', '状況', '選択肢', '推奨', '資料', '画像', '工数'] as const; // 工数は旧書式（読み捨てる。ラベルとして残すのは、前の欄の続きの行と取り違えないため）;
@@ -360,6 +416,97 @@ export function buildDecisionFiles(
   return { files, warnings };
 }
 
+/** itemの最新の、説明ブロックのあるcomment。説明が無ければnull、壊れていればErrorを投げる */
+export function latestNote(events: ItemEvent[]): { block: NoteBlock; at: number } | null {
+  for (const event of [...events].reverse()) {
+    if (event.kind !== 'commented' || !event.data?.text) continue;
+    const block = parseNoteBlock(event.data.text);
+    if (block) return { block, at: event.at };
+  }
+  return null;
+}
+
+/** itemの説明から、notes/のJSONを作る。資料はviewerのパス・URLに直し、読めないものは警告して除く */
+export function buildNoteFile(
+  item: Item,
+  events: ItemEvent[],
+  issue: LinearIssue | undefined,
+): { file: { name: string; json: Record<string, unknown> }; warnings: string[] } {
+  const found = latestNote(events);
+  if (!found) throw new Error(`item ${item.number}: 説明のcomment（説明: …）がありません`);
+  const warnings: string[] = [];
+  const { block } = found;
+  const owner = item.owner?.name ?? '持ち主不明';
+  const no = issueNumberOf(item, events);
+  const see: See[] = [];
+  const links: Link[] = [];
+  const seen = new Set<string>();
+  for (const ref of block.links) {
+    const classified = classifyReference(ref.label, ref.href);
+    const key = classified.see?.src ?? classified.link?.href;
+    if (!key) {
+      warnings.push(`item ${item.number}: 資料を読めません: ${ref.href}`);
+      continue;
+    }
+    if (seen.has(key)) continue;
+    seen.add(key);
+    if (classified.see) see.push(classified.see);
+    if (classified.link) links.push(classified.link);
+  }
+  let image: string | undefined;
+  if (block.image) {
+    const viewer = viewerPathOf(block.image);
+    const resolved = viewer ? resolveSource(viewer) : null;
+    if (viewer && resolved && resolved.kind !== 'html') image = viewer;
+    else
+      warnings.push(
+        `item ${item.number}: 画像を読めません（画像かSVGの/SOL-N/…だけ）: ${block.image}`,
+      );
+  }
+  const json: Record<string, unknown> = {
+    item: item.number,
+    owner,
+    issue: no === null ? undefined : { no: `SOL-${no}`, title: issue?.title, url: issue?.url },
+    title: block.title,
+    points: block.points,
+    image,
+    since: new Date(found.at).toISOString(),
+    see: see.length ? see : undefined,
+    links: links.length ? links : undefined,
+  };
+  return { file: { name: fileNameFor(owner, item.number, 0), json }, warnings };
+}
+
+/** notes/に書く。同じ内容は書き直さない（画面の「更新あり」「既読」を無駄に動かさない）。検証に通らないものは書かない */
+export function writeNotes(
+  dir: string,
+  built: { name: string; json: Record<string, unknown> }[],
+): Pick<SyncReport, 'written' | 'unchanged' | 'skipped'> {
+  const notes = path.join(dir, 'notes');
+  mkdirSync(notes, { recursive: true });
+  const report: Pick<SyncReport, 'written' | 'unchanged' | 'skipped'> = {
+    written: [],
+    unchanged: [],
+    skipped: [],
+  };
+  for (const file of built) {
+    const body = serialize(file.json);
+    const checked = parseNote(body, file.name);
+    if (!checked.ok) {
+      report.skipped.push({ name: file.name, reason: checked.error });
+      continue;
+    }
+    const target = path.join(notes, file.name);
+    if (existsSync(target) && readFileSync(target, 'utf8') === body)
+      report.unchanged.push(file.name);
+    else {
+      writeFileSync(target, body);
+      report.written.push(file.name);
+    }
+  }
+  return report;
+}
+
 /** 書く内容（キー順・整形を固定。undefinedは書かない）。同じ内容なら同じ文字列になる */
 export function serialize(json: Record<string, unknown>): string {
   return `${JSON.stringify(json, null, 2)}\n`;
@@ -516,7 +663,40 @@ async function outputDir(): Promise<string> {
   return path.dirname(resolved.absolutePath);
 }
 
+/** `--item <番号[,番号…]>`：説明・資料のカード（notes/）を作る。決定カード（decisions/）には触れない */
+async function mainNotes(numbers: number[]): Promise<void> {
+  const shown = await Promise.all(
+    numbers.map((n) =>
+      orcaJson<{ item: Item; events: ItemEvent[] }>(['bot', 'item', 'show', String(n)]),
+    ),
+  );
+  const warnings: string[] = [];
+  const issueNumbers = [
+    ...new Set(
+      shown.map((e) => issueNumberOf(e.item, e.events)).filter((n): n is number => n !== null),
+    ),
+  ];
+  const linear = await loadLinear(issueNumbers, warnings);
+  const built: { name: string; json: Record<string, unknown> }[] = [];
+  for (const { item, events } of shown) {
+    const no = issueNumberOf(item, events);
+    const result = buildNoteFile(item, events, no === null ? undefined : linear.get(no));
+    built.push(result.file);
+    warnings.push(...result.warnings);
+  }
+  const dir = arg('out') ?? (await outputDir());
+  const report = writeNotes(dir, built);
+  process.stdout.write(`${JSON.stringify({ out: dir, ...report, warnings })}\n`);
+}
+
 async function main(): Promise<void> {
+  const itemArg = arg('item');
+  if (itemArg !== undefined) {
+    const numbers = itemArg.split(',').map((v) => Number(v.trim()));
+    if (!numbers.length || !numbers.every((n) => Number.isSafeInteger(n) && n > 0))
+      throw new Error('--item は正の整数（カンマ区切り可）です');
+    return mainNotes(numbers);
+  }
   const only = arg('bot');
   const bots = only
     ? [only]
