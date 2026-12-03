@@ -39,11 +39,15 @@ for (const width of [1440, 420]) {
     await page.goto('http://cockpit.test/__cockpit');
     await page.getByRole('button', { name: /資料.*開く/ }).click();
     const panel = await page.locator('.panel').boundingBox();
-    const main = await page.locator('.main').boundingBox();
-    assert.ok(panel && main);
-    assert.deepEqual(panel, main, '資料は決定カードの領域全体を覆う');
+    assert.ok(panel);
+    assert.deepEqual(panel, { x: 0, y: 0, width, height: 700 }, '資料は一覧列を含む画面全体を覆う');
+    assert.equal(
+      await page.evaluate(() => document.elementFromPoint(10, 10)?.closest('.panel') !== null),
+      true,
+    );
     await page.getByRole('button', { name: '閉じる ×' }).click();
     assert.equal(await page.locator('.panel').count(), 0);
     assert.equal(await page.getByRole('heading', { name: 'どちらにしますか？' }).isVisible(), true);
+    if (width > 860) assert.equal(await page.locator('.rail').isVisible(), true);
   });
 }
