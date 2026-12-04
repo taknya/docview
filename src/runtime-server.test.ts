@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { type ChildProcess, spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import net from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -27,13 +27,8 @@ async function startServer(t: TestContext, { slowFsMs = 0 }: { slowFsMs?: number
   const base = realpathSync(mkdtempSync(path.join(tmpdir(), 'sapilio-illustrate-server-')));
   const root = path.join(base, 'Engineering');
   mkdirSync(path.join(root, 'Issues', 'SOL-1'), { recursive: true });
-  mkdirSync(path.join(root, 'Projects', 'P-SOL-15', 'decisions'), { recursive: true });
   writeFileSync(path.join(root, 'Issues', 'SOL-1', 'a.html'), '<title>A</title><p>a</p>');
   writeFileSync(path.join(root, 'Issues', 'SOL-1', 'big.html'), `<p>${'x'.repeat(300_000)}</p>`);
-  writeFileSync(path.join(root, 'Projects', 'P-SOL-15', 'decisions', 'x-1.json'), '{}');
-  writeFileSync(path.join(root, 'Projects', 'P-SOL-15', 'index.html'), '<p>DRIVE-COPY</p>');
-  mkdirSync(path.join(root, 'Projects', 'P-SOL-15', 'notes'));
-  writeFileSync(path.join(root, 'Projects', 'P-SOL-15', 'notes', 'n-1.json'), '{}');
   const port = await freePort();
   const child: ChildProcess = spawn(process.execPath, [path.join(SOURCE, 'runtime-server.ts')], {
     env: {
@@ -66,43 +61,32 @@ async function startServer(t: TestContext, { slowFsMs = 0 }: { slowFsMs?: number
     const startedAt = performance.now();
     const response = await fetch(url(pathname));
     const body = await response.text();
-    return { status: response.status, body, ms: performance.now() - startedAt, response };
+    return {
+      status: response.status,
+      body,
+      ms: performance.now() - startedAt,
+      response,
+    };
   };
   return { timed, logs: () => output, root };
 }
 
-test('平常：一覧・manifest・file配信が、前と同じ形で返る', async (t) => {
+test('平常：一覧・file配信が、前と同じ形で返る', async (t) => {
   const { timed } = await startServer(t);
   const index = await timed('/__index.json');
   assert.equal(index.status, 200);
   assert.deepEqual(
     (JSON.parse(index.body) as { file: string }[]).map((entry) => entry.file).sort(),
-    ['a.html', 'big.html', 'index.html'],
+    ['a.html', 'big.html'],
   );
   assert.ok(index.response.headers.get('x-illustrate-scanned-at'));
 
-  const manifest = await timed('/__cockpit/manifest');
-  assert.equal(manifest.status, 200);
-  assert.deepEqual(
-    (JSON.parse(manifest.body) as { files: { name: string }[] }).files.map((file) => file.name),
-    ['x-1.json'],
-  );
-  // 説明・資料のカード（notes/）は、決定カード（files）とは別の欄に載る
-  assert.deepEqual(
-    (JSON.parse(manifest.body) as { notes: { name: string }[] }).notes.map((file) => file.name),
-    ['n-1.json'],
-  );
-
-  // コックピット本体は、共有ドライブの手コピー（ここでは中身の違うindex.html）より、repoのcockpit.htmlを返す
-  const cockpit = await timed('/P-SOL-15/index.html');
-  assert.equal(cockpit.status, 200);
-  assert.match(cockpit.response.headers.get('content-type') ?? '', /text\/html/);
-  assert.ok(cockpit.body.includes('Agent Cockpit'));
-  assert.ok(!cockpit.body.includes('DRIVE-COPY'));
   assert.equal((await timed('/')).status, 200);
 
   const media = await timed('/__external-media.json');
-  assert.deepEqual(JSON.parse(media.body), { externalMedia: { connected: false } });
+  assert.deepEqual(JSON.parse(media.body), {
+    externalMedia: { connected: false },
+  });
 
   const big = await timed('/SOL-1/big.html');
   assert.equal(big.status, 200);
@@ -128,66 +112,4 @@ test('共有ドライブの読みが詰まっても、mainは/・/__health・一
   assert.equal((await slowFile).status, 200);
   await slowIndex;
   assert.ok(!logs().includes('loop-lag'), 'main threadのloopは塞がらない');
-});
-
-const card = (source: string) =>
-  JSON.stringify({
-    item: 1,
-    owner: 'Sapilio',
-    ask: '決めますか？',
-    see: [{ name: 'モック', src: source }],
-    options: [{ name: 'a' }, { name: 'b' }],
-  });
-
-interface ManifestBody {
-  files: { name: string }[];
-  assets: Record<string, Record<string, number | null>> | null;
-}
-
-test('manifestに、カードの資料のfileの更新時刻が載り、資料を更新すると変わる', async (t) => {
-  const { timed, root } = await startServer(t);
-  writeFileSync(
-    path.join(root, 'Projects', 'P-SOL-15', 'decisions', 'x-2.json'),
-    card('/SOL-1/a.html'),
-  );
-  const read = async () => JSON.parse((await timed('/__cockpit/manifest')).body) as ManifestBody;
-  const until = async (done: (body: ManifestBody) => boolean) => {
-    for (let i = 0; i < 160; i += 1) {
-      const body = await read();
-      if (done(body)) return body;
-      await sleep(100);
-    }
-    return read();
-  };
-  const first = await until(
-    (body) => typeof body.assets?.['x-2.json']?.['/SOL-1/a.html'] === 'number',
-  );
-  const before = first.assets?.['x-2.json']?.['/SOL-1/a.html'];
-  assert.equal(typeof before, 'number', '資料のfileの更新時刻が載る');
-  assert.deepEqual(first.assets?.['x-1.json'], {}, '資料の無いカード（読めないfileも）は空');
-
-  const later = new Date(Date.now() + 60_000);
-  utimesSync(path.join(root, 'Issues', 'SOL-1', 'a.html'), later, later);
-  const changed = await until((body) => body.assets?.['x-2.json']?.['/SOL-1/a.html'] !== before);
-  assert.notEqual(
-    changed.assets?.['x-2.json']?.['/SOL-1/a.html'],
-    before,
-    '資料の更新が反映される',
-  );
-});
-
-test('共有ドライブが詰まっても、資料の走査はmanifestの応答を遅くしない', async (t) => {
-  const { timed, root } = await startServer(t, { slowFsMs: 1500 });
-  writeFileSync(
-    path.join(root, 'Projects', 'P-SOL-15', 'decisions', 'x-2.json'),
-    card('/SOL-1/a.html'),
-  );
-  // 最初の一覧が出るまでは待つ（1回の読みが1.5秒かかる）。出た後は、資料の走査が終わっていなくても即答する
-  for (let i = 0; i < 6 && (await timed('/__cockpit/manifest')).status !== 200; i += 1);
-  for (let round = 0; round < 6; round += 1) {
-    const result = await timed('/__cockpit/manifest');
-    assert.equal(result.status, 200);
-    assert.ok(result.ms < 300, `manifestは即答する（${Math.round(result.ms)}ms）`);
-    await sleep(300);
-  }
 });

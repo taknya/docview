@@ -9,8 +9,6 @@
 import { statSync } from 'node:fs';
 import { parentPort, workerData } from 'node:worker_threads';
 
-import { createAssetScanner } from './cockpit-assets.ts';
-import { listManifest } from './cockpit-folder.ts';
 import { createIllustrationIndex } from './index-scan.ts';
 import {
   type DataRoots,
@@ -19,7 +17,7 @@ import {
   resolveServedFile,
 } from './path-policy.ts';
 
-export type WorkerKind = 'index' | 'manifest' | 'assets' | 'media' | 'resolve';
+export type WorkerKind = 'index' | 'media' | 'resolve';
 
 export interface ScanWorkerData {
   kind: WorkerKind;
@@ -34,7 +32,13 @@ export type ResolveJob =
   | { id: number; op: 'data'; mount: string; relativeFile: string };
 
 export type ResolveReply =
-  | { id: number; ok: true; absolutePath: string; extension: string; size: number }
+  | {
+      id: number;
+      ok: true;
+      absolutePath: string;
+      extension: string;
+      size: number;
+    }
   | { id: number; ok: false; message: string };
 
 const data = workerData as ScanWorkerData;
@@ -51,7 +55,13 @@ async function loop(scan: () => unknown, type: string): Promise<never> {
     const startedAt = Date.now();
     try {
       const value = scan();
-      post({ type, ok: true, value, at: Date.now(), ms: Date.now() - startedAt });
+      post({
+        type,
+        ok: true,
+        value,
+        at: Date.now(),
+        ms: Date.now() - startedAt,
+      });
     } catch (error) {
       post({
         type,
@@ -66,14 +76,10 @@ async function loop(scan: () => unknown, type: string): Promise<never> {
 }
 
 if (data.kind === 'index') {
-  const index = createIllustrationIndex({ engineeringRoot: data.engineeringRoot });
+  const index = createIllustrationIndex({
+    engineeringRoot: data.engineeringRoot,
+  });
   void loop(() => index.list(), 'index');
-} else if (data.kind === 'manifest') {
-  void loop(() => listManifest(data.engineeringRoot), 'manifest');
-} else if (data.kind === 'assets') {
-  // カードの資料のfileは数が多くなりうるので、一覧（manifest）とは別のworkerで、ゆっくり走査する
-  const assets = createAssetScanner({ engineeringRoot: data.engineeringRoot });
-  void loop(() => assets.scan(), 'assets');
 } else if (data.kind === 'media') {
   // 外付けHDDは共有ドライブとは別の止まり方をするので、別のworkerで見る
   void loop(() => dataMountsConnected(data.dataRoots), 'media');
@@ -101,7 +107,11 @@ if (data.kind === 'index') {
         size: statSync(file.absolutePath).size,
       };
     } catch (error) {
-      reply = { id: job.id, ok: false, message: error instanceof Error ? error.message : 'failed' };
+      reply = {
+        id: job.id,
+        ok: false,
+        message: error instanceof Error ? error.message : 'failed',
+      };
     }
     post(reply);
   });

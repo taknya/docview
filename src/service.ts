@@ -45,14 +45,10 @@ const ILLUSTRATE_CONFIG_SCHEMA = 3;
 const DEFAULT_ILLUSTRATE_PORT = 41783;
 
 const SOURCE_DIRECTORY = path.dirname(fileURLToPath(import.meta.url));
-/** runtime directoryへcopyするfile。互いだけをimportし、単独の`node runtime-server.ts`で動く。viewer.html・viewer-model.js・cockpit.html・cockpit-model.jsはブラウザへ返す */
+/** runtime directoryへcopyするfile。互いだけをimportし、単独の`node runtime-server.ts`で動く。viewer.html・viewer-model.jsはブラウザへ返す */
 const RUNTIME_FILES = [
   'runtime-server.ts',
   'path-policy.ts',
-  'cockpit-folder.ts',
-  'cockpit-assets.ts',
-  'cockpit-model.js',
-  'cockpit.html',
   'index-scan.ts',
   'scan-service.ts',
   'scan-worker.ts',
@@ -204,7 +200,10 @@ export function loadIllustrateConfig(localState: LocalState): IllustrateConfig {
       `Illustrate config is missing or invalid: ${paths.config}. Run illustrate configure.`,
     );
   }
-  return { ...config, engineeringRoot: validateEngineeringRoot(config.engineeringRoot) };
+  return {
+    ...config,
+    engineeringRoot: validateEngineeringRoot(config.engineeringRoot),
+  };
 }
 
 interface ResolvedIllustrateFile {
@@ -266,7 +265,9 @@ function sourceTreeSha(sourceRoot: string, runner: Runner): string {
   if (dirty.error || dirty.status !== 0 || dirty.stdout.trim()) {
     throw new Error('Illustrate runtime must be committed before install');
   }
-  const result = runner.run('git', ['rev-parse', 'HEAD^{tree}'], { cwd: sourceRoot });
+  const result = runner.run('git', ['rev-parse', 'HEAD^{tree}'], {
+    cwd: sourceRoot,
+  });
   if (!result.error && result.status === 0 && /^[a-f0-9]{40,64}$/.test(result.stdout.trim())) {
     return result.stdout.trim();
   }
@@ -313,7 +314,11 @@ export function installIllustrateRuntime({
   sourceRoot,
   sha,
   runner = defaultRunner,
-}: InstallRuntimeRequest): { sourceTreeSha: string; runtimeDirectory: string; activated: boolean } {
+}: InstallRuntimeRequest): {
+  sourceTreeSha: string;
+  runtimeDirectory: string;
+  activated: boolean;
+} {
   const paths = illustratePaths(localState);
   loadIllustrateConfig(localState);
   const sourceSha = sha ?? sourceTreeSha(sourceRoot, runner);
@@ -347,7 +352,10 @@ export function installIllustrateRuntime({
   }
   let activated = false;
   if (!existsSync(paths.activeRuntime)) {
-    writeJsonAtomic(paths.activeRuntime, { schemaVersion: 1, sourceTreeSha: sourceSha });
+    writeJsonAtomic(paths.activeRuntime, {
+      schemaVersion: 1,
+      sourceTreeSha: sourceSha,
+    });
     activated = true;
   }
   return { sourceTreeSha: sourceSha, runtimeDirectory: destination, activated };
@@ -391,10 +399,10 @@ function activeRuntime(
   paths: IllustratePaths,
   { verify = true }: { verify?: boolean } = {},
 ): ActiveRuntime {
-  const active = readJsonFile<{ schemaVersion?: number; sourceTreeSha?: string }>(
-    paths.activeRuntime,
-    'Illustrate active runtime',
-  );
+  const active = readJsonFile<{
+    schemaVersion?: number;
+    sourceTreeSha?: string;
+  }>(paths.activeRuntime, 'Illustrate active runtime');
   if (
     active?.schemaVersion !== 1 ||
     typeof active.sourceTreeSha !== 'string' ||
@@ -404,7 +412,11 @@ function activeRuntime(
   }
   const runtimeDirectory = path.join(paths.runtime, active.sourceTreeSha);
   if (verify) verifyRuntimeBundle(runtimeDirectory, registeredRuntimeFiles(runtimeDirectory));
-  return { schemaVersion: 1, sourceTreeSha: active.sourceTreeSha, runtimeDirectory };
+  return {
+    schemaVersion: 1,
+    sourceTreeSha: active.sourceTreeSha,
+    runtimeDirectory,
+  };
 }
 
 async function waitForHealth(
@@ -574,7 +586,12 @@ export async function upgradeIllustrateRuntime({
   health?: IllustrateHealth | null;
 }> {
   const paths = illustratePaths(localState);
-  const installed = installIllustrateRuntime({ localState, sourceRoot, sha, runner });
+  const installed = installIllustrateRuntime({
+    localState,
+    sourceRoot,
+    sha,
+    runner,
+  });
   const config = loadIllustrateConfig(localState);
   const current = activeRuntime(paths, { verify: false });
   if (current.sourceTreeSha === installed.sourceTreeSha) {
@@ -604,5 +621,9 @@ export async function upgradeIllustrateRuntime({
   });
   await stopRecordedProcess(paths);
   const started = await ensureIllustrateRunning({ localState });
-  return { upgraded: true, sourceTreeSha: candidate.sourceTreeSha, health: started.health };
+  return {
+    upgraded: true,
+    sourceTreeSha: candidate.sourceTreeSha,
+    health: started.health,
+  };
 }

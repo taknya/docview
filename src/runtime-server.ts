@@ -5,7 +5,6 @@ import { createReadStream, readFileSync } from 'node:fs';
 import http from 'node:http';
 import { pipeline } from 'node:stream';
 
-import type { ManifestLists } from './cockpit-folder.ts';
 import type { IllustrationEntry } from './index-scan.ts';
 import { createIssueTitles, linearTitleSource } from './issue-titles.ts';
 import { type DataRoots, dataFileFromRequestUrl, servedFileFromRequestUrl } from './path-policy.ts';
@@ -74,17 +73,7 @@ const VIEWER_ASSETS: Record<string, { body: Buffer; type: string }> = {
     body: readFileSync(new URL('./viewer-model.js', import.meta.url)),
     type: 'text/javascript; charset=utf-8',
   },
-  // コックピット本体。共有ドライブの`Projects/P-SOL-15/index.html`（手コピー）より先に返す＝repoの`cockpit.html`が常に正本
-  '/P-SOL-15/index.html': {
-    body: readFileSync(new URL('./cockpit.html', import.meta.url)),
-    type: 'text/html; charset=utf-8',
-  },
-  '/__cockpit/model.js': {
-    body: readFileSync(new URL('./cockpit-model.js', import.meta.url)),
-    type: 'text/javascript; charset=utf-8',
-  },
 };
-const COCKPIT_MANIFEST_PATH = '/__cockpit/manifest';
 const dataRoots: DataRoots = config.dataRoots ?? {};
 // 共有ドライブ・外付けHDDのfsは、すべてworker threadで行う。このthreadはfsを同期で呼ばない
 // （Driveの読みが数秒止まっても、応答が止まらないように）。
@@ -186,22 +175,6 @@ const server = http.createServer((request, response) => {
     return;
   }
 
-  // コックピットの置き場の一覧。画面はこれを短い間隔で見て、変わったら読み直す（保存するだけで更新される）
-  if (pathname === COCKPIT_MANIFEST_PATH) {
-    // カードが指す資料のfileの更新時刻（assets）は、別のworkerの前回の結果を添える。まだ無ければnull（待たない）
-    void sendSnapshot<ManifestLists>(request, response, 'manifest', (lists, at) => {
-      const assets = scan.assets();
-      return {
-        files: lists.files,
-        notes: lists.notes,
-        at,
-        assets: assets?.value ?? null,
-        assetsAt: assets?.at ?? null,
-      };
-    });
-    return;
-  }
-
   if (pathname === EXTERNAL_MEDIA_PATH) {
     void sendSnapshot<boolean>(request, response, 'media', (connected) => ({
       externalMedia: { connected },
@@ -248,14 +221,17 @@ function sendJson(
 
 function unavailable(response: http.ServerResponse, text: string): void {
   if (response.destroyed || response.headersSent) return;
-  response.writeHead(503, { 'content-type': 'text/plain; charset=utf-8', 'retry-after': '2' });
+  response.writeHead(503, {
+    'content-type': 'text/plain; charset=utf-8',
+    'retry-after': '2',
+  });
   response.end(text);
 }
 
 async function sendSnapshot<T>(
   request: http.IncomingMessage,
   response: http.ServerResponse,
-  kind: 'manifest' | 'media',
+  kind: 'media',
   toBody: (value: T, at: number) => unknown,
 ): Promise<void> {
   const snapshot = await scan.ready<T>(kind, SNAPSHOT_WAIT_MS);

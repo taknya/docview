@@ -1,7 +1,7 @@
 // serverのmain threadから、共有ドライブ・外付けHDDのfsを切り離す。
 // runtime directoryへcopyされ、runtime-server.tsから読まれるので、標準moduleと同じdirectoryのfileだけをimportする。
 //
-// - 一覧（図解・コックピットのmanifest・HDDの接続）は、worker threadが定期的に走査し、
+// - 一覧（図解・HDDの接続）は、worker threadが定期的に走査し、
 //   mainは「前回の結果」を即答する。Driveが詰まっても、mainは待たない。
 // - 配信するfileのpath解決（realpath・lstat・stat）もworkerで行い、mainはawaitするだけにする。
 // - workerが一定時間、結果を返さなければ（Driveの読みが詰まったまま）、そのworkerだけを殺して作り直す。
@@ -10,8 +10,6 @@
 import { Worker } from 'node:worker_threads';
 
 import type { IllustrationEntry } from './index-scan.ts';
-import type { CardAssets } from './cockpit-assets.ts';
-import type { ManifestLists } from './cockpit-folder.ts';
 import type { DataRoots } from './path-policy.ts';
 import type { ResolveJob, ResolveReply, ScanWorkerData, WorkerKind } from './scan-worker.ts';
 
@@ -39,7 +37,7 @@ export interface ScanServiceOptions {
   now?: () => number;
   workerUrl?: URL;
   /** 走査の間隔（ms）。走査が終わってから次を始めるまで */
-  intervalMs?: Partial<Record<'index' | 'manifest' | 'assets' | 'media', number>>;
+  intervalMs?: Partial<Record<'index' | 'media', number>>;
   /** この時間、結果が来なければworkerを作り直す（ms） */
   stallMs?: number;
   /** 1回のpath解決を待つ上限（ms） */
@@ -47,7 +45,7 @@ export interface ScanServiceOptions {
   resolvePoolSize?: number;
 }
 
-const DEFAULT_INTERVAL_MS = { index: 5000, manifest: 2000, assets: 5000, media: 5000 };
+const DEFAULT_INTERVAL_MS = { index: 5000, media: 5000 };
 const DEFAULT_STALL_MS = 60_000;
 const DEFAULT_RESOLVE_TIMEOUT_MS = 20_000;
 const DEFAULT_POOL_SIZE = 3;
@@ -73,13 +71,11 @@ export function createScanService(options: ScanServiceOptions) {
     return new Worker(workerUrl, { workerData });
   };
 
-  // ---- 定期走査（index・manifest・media） ----
-  type Scanned = 'index' | 'manifest' | 'assets' | 'media';
+  // ---- 定期走査（index・media） ----
+  type Scanned = 'index' | 'media';
   const snapshots: { [K in Scanned]?: Snapshot<unknown> } = {};
   const waiters: { [K in Scanned]: (() => void)[] } = {
     index: [],
-    manifest: [],
-    assets: [],
     media: [],
   };
   const scanners = new Map<Scanned, { worker: Worker; lastSeen: number }>();
@@ -101,7 +97,11 @@ export function createScanService(options: ScanServiceOptions) {
       }) => {
         entry.lastSeen = now();
         if (message.ok) {
-          snapshots[kind] = { value: message.value, at: message.at, ms: message.ms };
+          snapshots[kind] = {
+            value: message.value,
+            at: message.at,
+            ms: message.ms,
+          };
           for (const wake of waiters[kind].splice(0)) wake();
         } else {
           log({ type: 'scan-failed', kind, message: message.message });
@@ -120,7 +120,7 @@ export function createScanService(options: ScanServiceOptions) {
     worker.on('exit', () => restart('exit'));
   }
 
-  for (const kind of ['index', 'manifest', 'assets', 'media'] as const) startScanner(kind);
+  for (const kind of ['index', 'media'] as const) startScanner(kind);
 
   // 結果が長く来ないworkerは、詰まっているとみなして作り直す（mainは止まらない）
   const watchdog = setInterval(() => {
@@ -216,7 +216,12 @@ export function createScanService(options: ScanServiceOptions) {
       0,
     );
     const entry = pool[index];
-    if (!entry) return Promise.resolve({ ok: false, timeout: false, message: 'no worker' });
+    if (!entry)
+      return Promise.resolve({
+        ok: false,
+        timeout: false,
+        message: 'no worker',
+      });
     const id = nextJobId++;
     return new Promise((resolve) => {
       const timer = setTimeout(() => {
@@ -234,8 +239,6 @@ export function createScanService(options: ScanServiceOptions) {
 
   return {
     index: () => snapshot<IllustrationEntry[]>('index'),
-    manifest: () => snapshot<ManifestLists>('manifest'),
-    assets: () => snapshot<CardAssets>('assets'),
     externalMediaConnected: () => snapshot<boolean>('media'),
     ready,
     resolveFile,
