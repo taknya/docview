@@ -79,7 +79,13 @@ const MIME_TYPES: Record<string, string> = {
 /** ビューアと、その部品。runtime directoryにcopyされた同じ場所から、起動時に読む */
 const VIEWER_ASSETS: Record<string, { body: Buffer; type: string }> = {
   '/': {
-    body: readFileSync(new URL('./viewer.html', import.meta.url)),
+    // 部品のURLに版を入れる（版が変わると別のURLになり、browserに前の版が残らない）
+    body: Buffer.from(
+      readFileSync(new URL('./viewer.html', import.meta.url), 'utf8').replaceAll(
+        '__VERSION__',
+        sourceTreeSha.slice(0, 12),
+      ),
+    ),
     type: 'text/html; charset=utf-8',
   },
   '/__viewer/ids.json': {
@@ -87,6 +93,8 @@ const VIEWER_ASSETS: Record<string, { body: Buffer; type: string }> = {
       JSON.stringify({
         issuePrefix: config.namespaces.find((namespace) => namespace.kind === 'issue')?.prefix ?? '',
         linear: Boolean(config.linearTeam),
+        // 開いたままの画面が、版が変わったことに気づいて読み直すための印
+        version: sourceTreeSha,
       }),
     ),
     type: 'application/json; charset=utf-8',
