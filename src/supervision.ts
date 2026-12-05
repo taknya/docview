@@ -34,6 +34,7 @@ function jobSpecs(settings: Settings): Record<'server' | 'check', JobSpec> {
       command: ['serve'],
       keepAlive: true,
       throttle: SERVER_THROTTLE_SECONDS,
+      materializeDataless: true,
       log: `${root}/launchd-server.log`,
     },
     check: {
