@@ -17,6 +17,7 @@ import {
   isUnread,
   linearUrl,
   searchEntries,
+  titleOf,
 } from '../src/viewer-model.js';
 
 const NAMESPACES = [{ prefix: 'ABC-', directory: 'Issues', kind: 'issue' as const }];
@@ -123,6 +124,8 @@ test('画面：新旧の資料を題・ID・関係で探せて、#idでも旧の
   assert.equal(findEntry(entries, 'k7m2qx'), entries[0]);
   assert.equal(findEntry(entries, 'ABC-7/sub/a.html'), entries[1]);
   assert.equal(findEntry(entries, 'ABC-7'), entries[2]);
+  assert.equal(titleOf({ id: 'ABC-7', file: 'spec.html', mtime: 1, issueTitle: '開発DB' }), 'spec.html — 開発DB');
+  assert.equal(titleOf(entries[1]), '旧の資料');
   assert.equal(linearUrl('ABC-9'), 'https://linear.app/issue/ABC-9');
   assert.equal(linearUrl('item:518'), null);
   assert.equal(isUnread(entries[0], { k7m2qx: 3000 }, 0), false);

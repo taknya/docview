@@ -62,9 +62,16 @@ export function refsOf(entry) {
   return entry.kind === 'doc' ? (entry.refs ?? []) : [entry.id];
 }
 
-/** 題。無ければ、資料はid、旧はファイル名 */
+/** 題。無ければ、資料はid、旧はファイル名にissueの題を添える（spec.htmlが何本もあっても区別できるように） */
 export function titleOf(entry) {
-  return entry.title ?? (entry.kind === 'doc' ? entry.id : entry.file);
+  if (entry.title) return entry.title;
+  if (entry.kind === 'doc') return entry.id;
+  return entry.issueTitle ? `${entry.file} — ${entry.issueTitle}` : entry.file;
+}
+
+/** 資料のIDの形（6文字のCrockford Base32の小文字） */
+export function isDocId(id) {
+  return /^[0-9a-hjkmnp-tv-z]{6}$/.test(id);
 }
 
 /** Linearのissueへのリンク。issueの識別子のときだけ（Linearを使う設定のとき） */
