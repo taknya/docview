@@ -80,7 +80,7 @@ iframe[hidden]{display:none}
 </div>
 <div class="toast" id="toast" role="status"></div>
 <script type="module">
-import { configureIds, entryKey, findEntry, formatAgo, formatTime, hashFor, isExternalMediaDisconnected, isUnread, keyFromHash, latestEntry, linearUrl, refsOf, routeFor, searchEntries, stepIndex, titleOf } from '/__viewer/model.js';
+import { configureIds, entryKey, findEntry, formatAgo, formatTime, hashFor, isDocId, isExternalMediaDisconnected, isUnread, keyFromHash, latestEntry, linearUrl, refsOf, routeFor, searchEntries, stepIndex, titleOf } from '/__viewer/model.js';
 
 configureIds(await (await fetch('/__viewer/ids.json')).json());
 
@@ -310,14 +310,18 @@ async function refreshExternalMedia() {
 async function poll() {
   refreshExternalMedia();
   if (!(await refresh())) return;
-  // 開いている資料が直ったら、その場で読み直す
+  // 開いている資料が直ったら、その場で読み直す。題・関係が後から読めたときも、帯に反映する
   if (current) {
     const fresh = entries.find((entry) => entryKey(entry) === entryKey(current));
-    if (fresh && fresh.mtime > current.mtime) {
+    if (fresh) {
+      // 一覧に載る前に開いた資料（pending）が載ったときは、読み直さずに実物へ差し替える
+      const changed = !current.pending && fresh.mtime > current.mtime;
       current = fresh;
-      justUpdated = true;
+      if (changed) {
+        justUpdated = true;
+        reloadInPlace(routeFor(fresh));
+      }
       markSeen(fresh);
-      reloadInPlace(routeFor(fresh));
     }
   }
   renderBar();
@@ -347,25 +351,37 @@ $('query').addEventListener('keydown', (event) => {
 });
 $('idbtn').addEventListener('click', () => current && copy(current.id, `ID「${current.id}」をコピーした`));
 $('copy').addEventListener('click', () => current && copy(`${location.origin}/${hashFor(current)}`, 'リンクをコピーした'));
-// 作ったばかりの資料は、一覧に載るまで数秒かかる。リンクで開かれたら、載るのを待つ
-async function openFromHash(retries) {
+// 作ったばかりの資料は、一覧に載るまで時間がかかる。載っていなくても、箱があれば直接開く
+async function probeDoc(id) {
+  if (!isDocId(id)) return null;
+  try {
+    const response = await fetch(`/${id}/index.html`, { cache: 'no-store' });
+    if (!response.ok) return null;
+    const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
+    const refs = [...doc.querySelectorAll('meta[name="docview:ref"]')]
+      .map((meta) => (meta.getAttribute('content') ?? '').trim())
+      .filter(Boolean);
+    const title = doc.title.trim();
+    return { id, file: 'index.html', kind: 'doc', mtime: 0, pending: true, ...(title ? { title } : {}), ...(refs.length ? { refs } : {}) };
+  } catch {
+    return null;
+  }
+}
+async function openFromHash() {
   const key = keyFromHash(location.hash);
   if (!key) return false;
-  for (let attempt = 0; attempt <= retries; attempt += 1) {
-    const entry = findEntry(entries, key);
-    if (entry) {
-      if (!current || entryKey(entry) !== entryKey(current)) select(entry);
-      palette(false);
-      return true;
-    }
-    if (attempt < retries) {
-      await new Promise((resolve) => setTimeout(resolve, 2500));
-      await refresh();
-    }
+  let entry = findEntry(entries, key);
+  // 一覧に載っていても、題・関係が読めるのは数秒あと。箱を直接読んで補う
+  if (!entry || (entry.kind === 'doc' && !entry.title)) {
+    const probed = await probeDoc(entry?.id ?? key);
+    entry = entry ? { ...entry, ...(probed?.title ? { title: probed.title } : {}), ...(probed?.refs ? { refs: probed.refs } : {}) } : probed;
   }
-  return false;
+  if (!entry) return false;
+  if (!current || entryKey(entry) !== entryKey(current)) select(entry);
+  palette(false);
+  return true;
 }
-window.addEventListener('hashchange', () => openFromHash(3));
+window.addEventListener('hashchange', () => openFromHash());
 document.addEventListener('keydown', (event) => {
   if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
     event.preventDefault();
@@ -378,15 +394,20 @@ document.addEventListener('keydown', (event) => {
   }
 });
 
-await refresh();
+const loading = refresh();
 refreshExternalMedia();
+// 資料のIDなら、一覧（起動直後は数秒かかる）を待たずに箱を直接開く
+const hashKey = keyFromHash(location.hash) ?? '';
+let opened = isDocId(hashKey) && (await openFromHash());
+await loading;
 // 初めて使うときは、その時点で一覧にあるものをすべて「見た」ことにする（大量に未読が付かないように）
 if (memory.baseline === null) {
   memory.baseline = latestEntry(entries)?.mtime ?? 0;
   save();
 }
 renderBar();
-if (!(await openFromHash(location.hash.length > 1 ? 4 : 0))) palette(true);
+opened ||= await openFromHash();
+if (!opened) palette(true);
 setInterval(poll, POLL_MS);
 </script>
 </body></html>

@@ -23,3 +23,4 @@ export function isUnread(entry: Entry, seen: Record<string, number>, baseline: n
 export function formatTime(mtime: number): string;
 export function formatAgo(mtime: number, now?: number): string;
 export function isExternalMediaDisconnected(payload: unknown): boolean;
+export function isDocId(id: string): boolean;
