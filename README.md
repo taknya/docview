@@ -31,7 +31,13 @@ docview service uninstall   # 登録を外す（公開中ならtunnelも止め�
 
 - 外部公開は頼まれたときだけ。止まっていても勝手には公開し直さない。Macを再起動すると、公開中だったときだけtunnelが戻る。
 - `docview ensure-running` と `docview upgrade-maintenance` と `docview stop-maintenance` は、登録していればlaunchctlで動く（呼び方は同じ）。`stop-maintenance` で止めたserverは、`ensure-running` で起こすまで、checkも起こさない。
-- 版を上げたあと（`mise use -g …`）は `docview upgrade-maintenance --confirm`。plistのpathも新しい版に更新する。
+- 版を上げる（Releaseを切った後）は、次の1行。入れ替えと再起動まで済む（`mise.toml`の版は`latest`にしておく）。
+  ```sh
+  mise install --minimum-release-age 0s github:taknya/docview@latest && docview install --confirm && docview upgrade-maintenance --confirm
+  ```
+  - `--minimum-release-age 0s`は、miseの「公開から24時間たつまで入れない」を、この道具だけ外す。
+  - `upgrade-maintenance`は、新しいruntimeを動作確認してから常駐serverを切り替え、plistのpath（版・node）も更新する。plistに新しい設定（例：`MaterializeDatalessFiles`）が増えた版のときは、続けて`docview service install`を打つ（`upgrade-maintenance`はplistの中身が同じ版では書き換えない）。
+  - plistのnodeは、打ったshellの`node`になる。mise以外のnode（fnmなど）が先にPATHにあるなら、`PATH=$HOME/.local/share/mise/installs/node/24.11.0/bin:$PATH`を前に付けて打つ。
 
 ## 設定
 
