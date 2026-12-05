@@ -35,4 +35,5 @@
 
 - 検査は`npm install`の後に`npm run typecheck`。
 - 配るのは`v*`のtagで、GitHub ActionsがReleaseを作る（`docview_<版>.tar.gz`）。使う側は`mise.toml`の`"github:taknya/docview"`で版を固定する。
+- 常駐はlaunchd（`src/launchd.ts`・`src/supervision.ts`）。`docview service install`でserver・checkを`~/Library/LaunchAgents/`に登録する。tunnelのjobは`docview publish`で作り、`unpublish`で消す（公開中のときだけ再起動後に戻る）。launchdの操作は`launchctl bootstrap`/`bootout`/`kickstart`/`print`だけを使う。
 - `src/runtime-server.ts`・`path-policy.ts`・`index-scan.ts`・`scan-service.ts`・`scan-worker.ts`・`issue-titles.ts`は、常駐serverとして単独で動くので、node標準module以外をimportしない（`service.ts`の`RUNTIME_FILES`）。

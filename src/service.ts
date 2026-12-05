@@ -37,6 +37,7 @@ import {
 } from './path-policy.ts';
 import { assertRequired, type Settings } from './settings.ts';
 import { hashFor } from './viewer-model.js';
+import { createLaunchd, type Launchd } from './launchd.ts';
 
 const DOCVIEW_ID = 'docview';
 const DOCVIEW_HEALTH_SCHEMA = 3;
@@ -56,7 +57,7 @@ const RUNTIME_FILES = [
   'viewer-model.js',
 ];
 
-interface DocviewPaths {
+export interface DocviewPaths {
   root: string;
   config: string;
   runtime: string;
@@ -89,7 +90,7 @@ export interface DocviewConfig {
   tunnel?: { domain: string; trafficPolicy: unknown };
 }
 
-interface DocviewHealth {
+export interface DocviewHealth {
   schemaVersion?: number;
   serviceId?: string;
   sourceTreeSha?: string;
@@ -101,13 +102,13 @@ interface DocviewHealth {
   responseStatus?: number;
 }
 
-interface ActiveRuntime {
+export interface ActiveRuntime {
   schemaVersion: number;
   sourceTreeSha: string;
   runtimeDirectory: string;
 }
 
-interface ProcessState {
+export interface ProcessState {
   schemaVersion: number;
   sourceTreeSha: string;
   processIdentity: ProcessIdentity;
@@ -297,13 +298,14 @@ export function installDocviewRuntime({ settings }: InstallRuntimeRequest): {
   return { sourceTreeSha: sourceSha, runtimeDirectory: destination, activated };
 }
 
-async function fetchHealth(
+export async function fetchHealth(
   config: DocviewConfig,
   port: number = config.port,
+  timeoutMs = 500,
 ): Promise<DocviewHealth | null> {
   try {
     const response = await fetch(`http://${config.urlHost}:${port}${config.healthPath}`, {
-      signal: AbortSignal.timeout(500),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     if (!response.ok) return { foreignHttpService: true, responseStatus: response.status };
     try {
@@ -316,7 +318,7 @@ async function fetchHealth(
   }
 }
 
-function validHealth(
+export function validHealth(
   health: DocviewHealth | null,
   config: DocviewConfig,
   sourceTreeSha: string,
@@ -331,7 +333,7 @@ function validHealth(
   );
 }
 
-function activeRuntime(
+export function activeRuntime(
   paths: DocviewPaths,
   { verify = true }: { verify?: boolean } = {},
 ): ActiveRuntime {
@@ -355,7 +357,7 @@ function activeRuntime(
   };
 }
 
-async function waitForHealth(
+export async function waitForHealth(
   config: DocviewConfig,
   sourceTreeSha: string,
   port: number = config.port,
@@ -369,7 +371,7 @@ async function waitForHealth(
   return null;
 }
 
-function spawnRuntime({
+export function spawnRuntime({
   paths,
   secretRun,
   config,
@@ -459,6 +461,10 @@ export async function ensureDocviewRunning({
   }
   if (existing)
     throw new Error(`fixed port ${config.port} is occupied by a different HTTP service`);
+  const launchd = createLaunchd();
+  if (launchd.installed('server')) {
+    return await startViaLaunchd(launchd, config, runtime.sourceTreeSha);
+  }
   return await withDirectoryLock(paths.serviceLock, async () => {
     const afterLock = await fetchHealth(config);
     if (validHealth(afterLock, config, runtime.sourceTreeSha)) {
@@ -483,7 +489,22 @@ export async function ensureDocviewRunning({
   });
 }
 
-async function stopRecordedProcess(
+/** launchdに載せたserverを起こす。載っていなければ載せ、載っていれば起こす。応答しなければ、止めてから起こし直す */
+async function startViaLaunchd(
+  launchd: Launchd,
+  config: DocviewConfig,
+  sourceTreeSha: string,
+): Promise<{ reused: boolean; health: DocviewHealth | null }> {
+  for (const kill of [false, true]) {
+    if (!launchd.info('server').loaded) await launchd.load('server');
+    else launchd.kickstart('server', { kill });
+    const health = await waitForHealth(config, sourceTreeSha, config.port, 200);
+    if (health) return { reused: false, health };
+  }
+  throw new Error(`Docview failed health check on fixed port ${config.port}`);
+}
+
+export async function stopRecordedProcess(
   paths: DocviewPaths,
 ): Promise<{ stopped: boolean; reason?: string; pid?: number }> {
   const state = readJsonFile<ProcessState>(paths.process, 'Docview process state');
@@ -499,12 +520,32 @@ async function stopRecordedProcess(
   return { stopped: true, pid: state.processIdentity.pid };
 }
 
+/** launchdのserverを止めて起こし直し、応答を待つ */
+async function restartViaLaunchd(
+  launchd: Launchd,
+  config: DocviewConfig,
+  sourceTreeSha: string,
+): Promise<DocviewHealth> {
+  if (!launchd.info('server').loaded) await launchd.load('server');
+  else launchd.kickstart('server', { kill: true });
+  const health = await waitForHealth(config, sourceTreeSha, config.port, 200);
+  if (!health) throw new Error(`Docview failed health check on fixed port ${config.port}`);
+  return health;
+}
+
 export async function stopDocviewMaintenance({
   settings,
 }: {
   settings: Settings;
 }): Promise<{ stopped: boolean; reason?: string; pid?: number }> {
-  return stopRecordedProcess(docviewPaths(settings));
+  const paths = docviewPaths(settings);
+  const launchd = createLaunchd();
+  // launchdに載せたserverは、載せたjobを外して止める（載せたままだと、止めても起こし直される）
+  if (launchd.installed('server') && (await launchd.unload('server'))) {
+    rmSync(paths.process, { force: true });
+    return { stopped: true };
+  }
+  return stopRecordedProcess(paths);
 }
 
 export async function upgradeDocviewRuntime({ settings }: InstallRuntimeRequest): Promise<{
@@ -542,6 +583,12 @@ export async function upgradeDocviewRuntime({ settings }: InstallRuntimeRequest)
     schemaVersion: 1,
     sourceTreeSha: candidate.sourceTreeSha,
   });
+  const launchd = createLaunchd();
+  if (launchd.installed('server')) {
+    // launchdのserverを、新しいruntimeで起こし直す
+    const started = await restartViaLaunchd(launchd, config, candidate.sourceTreeSha);
+    return { upgraded: true, sourceTreeSha: candidate.sourceTreeSha, health: started };
+  }
   await stopRecordedProcess(paths);
   const started = await ensureDocviewRunning({ settings });
   return {

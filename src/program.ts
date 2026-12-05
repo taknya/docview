@@ -25,9 +25,18 @@ import {
   upgradeDocviewRuntime,
 } from './service.ts';
 import {
+  checkDocviewService,
+  installDocviewService,
+  refreshDocviewService,
+  serveDocview,
+  serviceStatus,
+  uninstallDocviewService,
+} from './supervision.ts';
+import {
   docviewExternalUrl,
   docviewExternalViewerUrl,
   publishDocview,
+  serveDocviewTunnel,
   unpublishDocview,
 } from './tunnel.ts';
 
@@ -131,16 +140,63 @@ export function buildProgram(context: DocviewContext): Command {
 
   program
     .command('publish')
-    .description('外部公開：Docviewのtunnelを起こす（動いていれば使い回す）')
+    .description('外部公開：Docviewのtunnelを起こす（動いていれば使い回す）。launchdに載せるので、再起動しても公開中のときだけ戻る')
     .action(async () => {
       output('publish', await publishDocview({ settings: settings() }, context.ngrok()));
     });
 
   program
     .command('unpublish')
-    .description('外部公開を止める：Docviewのtunnelを止める（公開していなければ何もしない）')
+    .description('外部公開を止める：Docviewのtunnelを止め、launchdのjobも消す（公開していなければ何もしない）')
     .action(async () => {
       output('unpublish', await unpublishDocview({ settings: settings() }, context.ngrok()));
+    });
+
+  program
+    .command('serve')
+    .description('serverを手前で動かす（launchdが呼ぶ。落ちたら、errorで終わる）')
+    .action(async () => {
+      await serveDocview({ settings: settings() });
+    });
+
+  program
+    .command('serve-tunnel', { hidden: true })
+    .description('tunnelを手前で動かす（launchdが呼ぶ。落ちたら、errorで終わる）')
+    .action(async () => {
+      await serveDocviewTunnel({ settings: settings() });
+    });
+
+  const service = program
+    .command('service')
+    .description('launchdに載せて常駐させる（server・check。公開中ならtunnel）');
+
+  service
+    .command('install')
+    .description('launchdに登録して、serverを起こす（やり直しても同じ）')
+    .action(async () => {
+      output('service install', await installDocviewService({ settings: settings() }));
+    });
+
+  service
+    .command('uninstall')
+    .description('launchdの登録を外す（公開中ならtunnelも止める）')
+    .action(async () => {
+      output('service uninstall', await uninstallDocviewService({ settings: settings() }));
+    });
+
+  service
+    .command('status')
+    .description('launchdの登録と、serverの応答')
+    .action(async () => {
+      output('service status', await serviceStatus({ settings: settings() }));
+    });
+
+  service
+    .command('check')
+    .description('serverの応答を見て、固まっていれば起こし直す（launchdが60秒ごとに呼ぶ）')
+    .action(async () => {
+      const result = await checkDocviewService({ settings: settings() });
+      if (result.action !== 'ok') output('service check', result);
     });
 
   program
@@ -158,12 +214,10 @@ export function buildProgram(context: DocviewContext): Command {
     .option('--confirm', '実行する', false)
     .action(async (options: Options) => {
       requireConfirmation(options, 'docview upgrade-maintenance');
-      output(
-        'upgrade-maintenance',
-        await upgradeDocviewRuntime({
-          settings: settings(),
-        }),
-      );
+      const upgraded = await upgradeDocviewRuntime({ settings: settings() });
+      // launchdに載せていれば、この版のCLIのpathへplistを更新する
+      const refreshed = await refreshDocviewService({ settings: settings() });
+      output('upgrade-maintenance', { ...upgraded, refreshedJobs: refreshed });
     });
 
   return program;

@@ -425,7 +425,7 @@ export interface TunnelState {
 }
 
 /** pidが生きていて、そのcommandにnonceがあるか。pidが別のprocessに使われていればnonceが無い */
-function isNgrokRunning(tunnel: TunnelState, ngrok: Ngrok): boolean {
+export function isNgrokRunning(tunnel: TunnelState, ngrok: Ngrok): boolean {
   if (!Number.isSafeInteger(tunnel.pid) || tunnel.pid < 1 || !tunnel.nonce) return false;
   return ngrok.commandOf(tunnel.pid)?.includes(tunnel.nonce) === true;
 }

@@ -8,10 +8,30 @@ mise の global に、node（22.18以上。ここでは24）と docview を入�
 
 ```sh
 mise use -g node@24
-mise use -g github:taknya/docview@0.3.0
+mise use -g github:taknya/docview@0.4.0
 ```
 
-どのdirectoryでも `docview status` が動けばよい。
+どのdirectoryでも `docview status` が動けばよい。続けて、設定を置き、`docview install --confirm` のあと `docview service install` で常駐させる。
+
+## 常駐させる（launchd）
+
+```sh
+docview service install     # launchdに登録して、serverを起こす（やり直しても同じ）
+docview service status      # 登録と応答を見る
+docview service uninstall   # 登録を外す（公開中ならtunnelも止める）
+```
+
+`~/Library/LaunchAgents/` に3つ登録する。logは状態の置き場（`stateDir`）の `launchd-*.log`。
+
+| label | 役目 |
+| --- | --- |
+| `io.github.taknya.docview` | serverを手前で動かす（`docview serve`）。落ちたらlaunchdがすぐ（1秒で）起こし直す |
+| `io.github.taknya.docview.check` | 60秒ごとに応答を見て、固まっていたら起こし直す |
+| `io.github.taknya.docview.tunnel` | 外部公開のとき（`docview publish`）だけ登録する。`docview unpublish` で消す |
+
+- 外部公開は頼まれたときだけ。止まっていても勝手には公開し直さない。Macを再起動すると、公開中だったときだけtunnelが戻る。
+- `docview ensure-running` と `docview upgrade-maintenance` と `docview stop-maintenance` は、登録していればlaunchctlで動く（呼び方は同じ）。`stop-maintenance` で止めたserverは、`ensure-running` で起こすまで、checkも起こさない。
+- 版を上げたあと（`mise use -g …`）は `docview upgrade-maintenance --confirm`。plistのpathも新しい版に更新する。
 
 ## 設定
 
