@@ -90,9 +90,23 @@ iframe[hidden]{display:none}
 </div>
 <div class="toast" id="toast" role="status"></div>
 <script type="module">
-import { boxesOf, configureIds, entryKey, fileLabel, findEntry, formatAgo, formatTime, hashFor, isDocId, isExternalMediaDisconnected, isUnread, keyFromHash, latestEntry, linearUrl, routeFor, searchBoxes, stepIndex, titleOf } from '/__viewer/model.js';
+import { boxesOf, configureIds, entryKey, fileLabel, findEntry, formatAgo, formatTime, hashFor, isDocId, isExternalMediaDisconnected, isUnread, keyFromHash, latestEntry, linearUrl, routeFor, searchBoxes, stepIndex, titleOf } from '/__viewer/model.js?v=__VERSION__';
 
-configureIds(await (await fetch('/__viewer/ids.json')).json());
+const ids = await (await fetch('/__viewer/ids.json', { cache: 'no-store' })).json();
+configureIds(ids);
+
+// 版が上がったら（serverが入れ替わったら）、開いたままの画面も新しい版を読み直す
+async function reloadIfNewVersion() {
+  try {
+    const latest = await (await fetch('/__viewer/ids.json', { cache: 'no-store' })).json();
+    if (latest.version && latest.version !== ids.version) location.reload();
+  } catch {
+    /* serverの入れ替え中は、次の回に見る */
+  }
+}
+window.addEventListener('pageshow', (event) => {
+  if (event.persisted) location.reload();
+});
 
 const $ = (id) => document.getElementById(id);
 const STORAGE_KEY = 'docview.viewer.v2';
@@ -191,8 +205,9 @@ function renderBar() {
   $('idbtn').textContent = subject.id;
   if (current) $('open').href = routeFor(current);
   refChips(current ? (box?.refs ?? [current.id]) : subject.refs);
-  $('upd').textContent = `更新 ${justUpdated ? 'たった今' : formatAgo(subject.mtime)}`;
-  $('upd').title = formatTime(subject.mtime);
+  // 一覧に載る前に開いた資料は、時刻がまだ分からない（載ったら出す）
+  $('upd').textContent = subject.mtime > 0 ? `更新 ${justUpdated ? 'たった今' : formatAgo(subject.mtime)}` : '';
+  $('upd').title = subject.mtime > 0 ? formatTime(subject.mtime) : '';
   $('upd').classList.toggle('new', justUpdated);
   document.title = `${current ? titleOf(current) : (box?.title ?? boxId)} · Docview`;
 }
@@ -394,6 +409,7 @@ async function refreshExternalMedia() {
 }
 
 async function poll() {
+  reloadIfNewVersion();
   refreshExternalMedia();
   if (!(await refresh())) return;
   // 開いている資料が直ったら、その場で読み直す。題・関係が後から読めたときも、帯に反映する
