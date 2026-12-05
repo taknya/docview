@@ -40,13 +40,10 @@ export function keyFromHash(hash) {
   }
 }
 
-/** keyの資料を探す。ファイル名の無い旧のid（`#SOL-12`）は、そのidでいちばん新しい資料を開く */
+/** keyの資料（`<id>`または`<id>/<file>`）。旧の箱のid（`#SOL-12`）だけのときはnull（箱として開く） */
 export function findEntry(entries, key) {
   if (!key) return null;
-  const exact = entries.find((entry) => entryKey(entry) === key);
-  if (exact) return exact;
-  if (key.includes('/')) return null;
-  return latestEntry(entries.filter((entry) => entry.id === key));
+  return entries.find((entry) => entryKey(entry) === key) ?? null;
 }
 
 export function latestEntry(entries) {
@@ -82,17 +79,56 @@ export function linearUrl(ref) {
     : null;
 }
 
-/** 探す窓の一覧。新しい順。空白で分けた語がすべて、題・ID・関係する仕事・ファイル名のどれかに含まれるものだけ */
-export function searchEntries(entries, query) {
-  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  return entries
-    .filter((entry) => {
-      const text = [titleOf(entry), entry.issueTitle ?? '', entryKey(entry), ...refsOf(entry)]
-        .join(' ')
-        .toLowerCase();
-      return words.every((word) => text.includes(word));
+/**
+ * 一覧の1行は「箱」。資料の箱（Docs/<id>）は`index.html`、旧の箱（SOL-N）は直下のHTMLをまとめる。
+ * 題は、資料は`<title>`、旧はissueの題（無ければ、HTMLが1本ならその題、複数ならid）。新しい順
+ */
+export function boxesOf(entries) {
+  const byId = new Map();
+  for (const entry of entries) {
+    const files = byId.get(entry.id) ?? [];
+    files.push(entry);
+    byId.set(entry.id, files);
+  }
+  return [...byId]
+    .map(([id, files]) => {
+      files.sort((a, b) => b.mtime - a.mtime || a.file.localeCompare(b.file));
+      const first = files[0];
+      const doc = first.kind === 'doc';
+      const title = doc
+        ? titleOf(first)
+        : (files.find((file) => file.issueTitle)?.issueTitle ?? (files.length === 1 ? titleOf(first) : id));
+      return { id, kind: doc ? 'doc' : 'old', title, refs: refsOf(first), mtime: first.mtime, files };
     })
-    .sort((a, b) => b.mtime - a.mtime || entryKey(a).localeCompare(entryKey(b)));
+    .sort((a, b) => b.mtime - a.mtime || a.id.localeCompare(b.id));
+}
+
+/** 箱の中のファイルの表示名。題が無ければファイル名 */
+export function fileLabel(entry) {
+  return entry.title ?? entry.file;
+}
+
+/**
+ * 探す窓の行。箱の題・ID・関係する仕事で当たれば箱だけ。当たらなくても、箱の中のファイル名・題に当たれば、
+ * 当たったファイルを`maxFiles`本まで添える（部品が多い箱で一覧が埋まらないように）。空白で分けた語はすべて当てる
+ */
+export function searchBoxes(boxes, query, maxFiles = 3) {
+  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const rows = [];
+  for (const box of boxes) {
+    const boxText = [box.title, box.id, ...box.refs].join(' ').toLowerCase();
+    if (words.every((word) => boxText.includes(word))) {
+      rows.push({ box, files: [] });
+      continue;
+    }
+    if (box.kind === 'doc') continue;
+    const files = box.files.filter((file) => {
+      const text = `${boxText} ${file.file} ${file.title ?? ''}`.toLowerCase();
+      return words.every((word) => text.includes(word));
+    });
+    if (files.length > 0) rows.push({ box, files: files.slice(0, maxFiles) });
+  }
+  return rows;
 }
 
 /** 並びの中で、今の位置から`delta`だけ動いた先。端で止まる */

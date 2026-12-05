@@ -104,7 +104,8 @@ function* htmlFiles(
     if (!isServableName(child.name) || child.isSymbolicLink()) continue;
     const relative = prefix ? `${prefix}/${child.name}` : child.name;
     const absolute = path.join(directory, child.name);
-    if (child.isDirectory()) yield* htmlFiles(absolute, relative);
+    // 一覧に出すのは箱の直下の資料だけ。サブフォルダの中は部品（書き出し用の台紙など）なので出さない（URLでは開ける）
+    if (child.isDirectory()) continue;
     else if (child.isFile() && isHtmlExtension(path.extname(child.name).toLowerCase())) {
       yield { file: relative, absolute };
     }
