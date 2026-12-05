@@ -16,7 +16,8 @@ import {
   hashFor,
   isUnread,
   linearUrl,
-  searchEntries,
+  boxesOf,
+  searchBoxes,
   titleOf,
 } from '../src/viewer-model.js';
 
@@ -95,6 +96,8 @@ test('一覧：資料の箱は題・関係・箱の中の最新時刻で載り�
   utimesSync(path.join(doc.dir, 'fig.png'), latest, latest);
   mkdirSync(path.join(engineering, 'Issues', 'ABC-7'), { recursive: true });
   writeFileSync(path.join(engineering, 'Issues', 'ABC-7', 'a.html'), '<title>旧の資料</title>');
+  mkdirSync(path.join(engineering, 'Issues', 'ABC-7', 'render'));
+  writeFileSync(path.join(engineering, 'Issues', 'ABC-7', 'render', 'part.html'), '<p>部品</p>');
 
   const index = createIllustrationIndex({ engineeringRoot: engineering });
   index.list();
@@ -106,6 +109,8 @@ test('一覧：資料の箱は題・関係・箱の中の最新時刻で載り�
   assert.deepEqual(found?.refs, ['item:518']);
   assert.equal(found?.mtime, latest.getTime());
   assert.equal(entries.find((entry) => entry.id === 'ABC-7')?.title, '旧の資料');
+  // サブフォルダの中（部品）は一覧に載らない
+  assert.equal(entries.filter((entry) => entry.id === 'ABC-7').length, 1);
 });
 
 test('画面：新旧の資料を題・ID・関係で探せて、#idでも旧の#ID/ファイルでも開け、更新で未読になる', () => {
@@ -115,15 +120,21 @@ test('画面：新旧の資料を題・ID・関係で探せて、#idでも旧の
     { id: 'ABC-7', file: 'sub/a.html', mtime: 1000, title: '旧の資料' },
     { id: 'ABC-7', file: 'b.html', mtime: 2000 },
   ];
-  assert.deepEqual(searchEntries(entries, '').map((entry) => entry.mtime), [3000, 2000, 1000]);
-  assert.equal(searchEntries(entries, '管理 item:518').length, 1);
-  assert.equal(searchEntries(entries, 'abc-9')[0].id, 'k7m2qx');
-  assert.equal(searchEntries(entries, 'abc-7 旧').length, 1);
+  // 一覧の1行は箱。旧の箱（ABC-7）は直下の2本が1行になり、題はissueの題
+  const boxes = boxesOf([{ ...entries[1], issueTitle: '開発DB' }, { ...entries[2], issueTitle: '開発DB' }, entries[0]]);
+  assert.deepEqual(boxes.map((box) => [box.id, box.title, box.files.length]), [['k7m2qx', '管理方針', 1], ['ABC-7', '開発DB', 2]]);
+  assert.equal(searchBoxes(boxes, '').length, 2);
+  assert.deepEqual(searchBoxes(boxes, '管理 item:518').map((row) => row.box.id), ['k7m2qx']);
+  assert.equal(searchBoxes(boxes, 'abc-9')[0].box.id, 'k7m2qx');
+  // 箱の題・IDに当たれば箱だけ。ファイル名に当たれば、当たったファイルを添える（最大数）
+  assert.deepEqual(searchBoxes(boxes, '開発DB')[0].files, []);
+  const byFile = searchBoxes(boxes, 'abc-7 b.html');
+  assert.deepEqual(byFile.map((row) => row.files.map((file) => file.file)), [['b.html']]);
   assert.equal(hashFor(entries[0]), '#k7m2qx');
   assert.equal(hashFor(entries[1]), '#ABC-7/sub/a.html');
   assert.equal(findEntry(entries, 'k7m2qx'), entries[0]);
   assert.equal(findEntry(entries, 'ABC-7/sub/a.html'), entries[1]);
-  assert.equal(findEntry(entries, 'ABC-7'), entries[2]);
+  assert.equal(findEntry(entries, 'ABC-7'), null);
   assert.equal(titleOf({ id: 'ABC-7', file: 'spec.html', mtime: 1, issueTitle: '開発DB' }), 'spec.html — 開発DB');
   assert.equal(titleOf(entries[1]), '旧の資料');
   assert.equal(linearUrl('ABC-9'), 'https://linear.app/issue/ABC-9');

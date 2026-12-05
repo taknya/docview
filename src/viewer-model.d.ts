@@ -17,7 +17,17 @@ export function latestEntry(entries: readonly Entry[]): Entry | null;
 export function refsOf(entry: Entry): string[];
 export function titleOf(entry: Entry): string;
 export function linearUrl(ref: string): string | null;
-export function searchEntries(entries: readonly Entry[], query: string): Entry[];
+export interface Box {
+  id: string;
+  kind: 'doc' | 'old';
+  title: string;
+  refs: string[];
+  mtime: number;
+  files: Entry[];
+}
+export function boxesOf(entries: readonly Entry[]): Box[];
+export function fileLabel(entry: Entry): string;
+export function searchBoxes(boxes: readonly Box[], query: string, maxFiles?: number): { box: Box; files: Entry[] }[];
 export function stepIndex(length: number, current: number, delta: number): number;
 export function isUnread(entry: Entry, seen: Record<string, number>, baseline: number): boolean;
 export function formatTime(mtime: number): string;

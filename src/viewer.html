@@ -3,8 +3,8 @@
 <title>Docview</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%2032%2032%22%3E%3Cstyle%3E.b%7Bfill:%232b5fa8%7D.l%7Bfill:%23fff%7D%40media(prefers-color-scheme:dark)%7B.b%7Bfill:%237fa8e6%7D.l%7Bfill:%23161614%7D%7D%3C/style%3E%3Crect%20class=%22b%22%20width=%2232%22%20height=%2232%22%20rx=%227%22/%3E%3Crect%20class=%22l%22%20x=%225%22%20y=%226%22%20width=%226%22%20height=%2220%22%20rx=%221.5%22%20opacity=%22.55%22/%3E%3Crect%20class=%22l%22%20x=%2214%22%20y=%226%22%20width=%2213%22%20height=%2220%22%20rx=%221.5%22/%3E%3C/svg%3E">
 <style>
-:root{--bg:#fff;--fg:#1d2024;--mut:#6b7078;--line:#e1e4e8;--rail:#f7f8fa;--hover:#eef1f5;--sel:#e3eafc;--acc:#2f5bd3;--ok:#1f8a4c;--wait:#b7791f;--waitbg:#f7ecd5;--onacc:#fff}
-@media (prefers-color-scheme:dark){:root{--bg:#15171a;--fg:#e8eaed;--mut:#9aa0a6;--line:#2e3238;--rail:#1b1e22;--hover:#23272c;--sel:#24304a;--acc:#8ab4f8;--ok:#5cc98a;--wait:#e0a94a;--waitbg:#3a2f18;--onacc:#10151d}}
+:root{--bg:#fff;--fg:#1d2024;--mut:#6b7078;--line:#e1e4e8;--rail:#f7f8fa;--hover:#eef1f5;--sel:#e3eafc;--acc:#2f5bd3;--ok:#1f8a4c;--wait:#b7791f;--waitbg:#f7ecd5;--onacc:#fff;--bar:#1b2a4e;--bar-fg:#fff;--bar-mut:#b9c4de;--bar-link:#cfe0ff;--bar-line:rgba(255,255,255,.3);--bar-hover:rgba(255,255,255,.16);--bar-new:#7ee2a8;--flag:#ffb224;--onflag:#1a1a1a}
+@media (prefers-color-scheme:dark){:root{--bg:#15171a;--fg:#e8eaed;--mut:#9aa0a6;--line:#2e3238;--rail:#1b1e22;--hover:#23272c;--sel:#24304a;--acc:#8ab4f8;--ok:#5cc98a;--wait:#e0a94a;--waitbg:#3a2f18;--onacc:#10151d;--bar:#30343c;--bar-fg:#f4f5f7;--bar-mut:#b0b7c3;--bar-link:#bcd3ff;--bar-line:rgba(255,255,255,.28);--bar-hover:rgba(255,255,255,.14)}}
 *{box-sizing:border-box}
 html,body{height:100%;margin:0}
 body{background:var(--bg);color:var(--fg);font:14px/1.5 -apple-system,"Hiragino Sans",sans-serif;overflow:hidden}
@@ -12,31 +12,40 @@ button{font:inherit;color:inherit}
 .app{display:flex;flex-direction:column;height:100%}
 .kbd{font-size:11px;color:var(--mut);border:1px solid var(--line);border-radius:4px;padding:0 5px;font-family:ui-monospace,Menlo,monospace}
 .mono{font-family:ui-monospace,Menlo,monospace}
-.btn{font-size:12px;border:1px solid var(--line);border-radius:6px;padding:3px 9px;background:var(--bg);cursor:pointer;white-space:nowrap;text-decoration:none;color:var(--fg);display:inline-flex;align-items:center}
-.btn:hover{background:var(--hover)}
+.btn{font-size:12px;border:1px solid var(--bar-line);border-radius:6px;padding:4px 10px;background:var(--bar-hover);cursor:pointer;white-space:nowrap;text-decoration:none;color:var(--bar-fg);display:inline-flex;align-items:center}
+.btn:hover{background:var(--bar-line)}
 .btn[hidden]{display:none}
-.bar{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--line);min-height:46px}
-.find{display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:8px;padding:3px 10px;color:var(--mut);cursor:pointer;font-size:13px;background:var(--bg);white-space:nowrap}
-.find:hover{background:var(--hover)}
-.badge{background:var(--acc);color:var(--onacc);border-radius:999px;font-size:11px;padding:0 6px}
+.bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:var(--bar);color:var(--bar-fg);box-shadow:0 2px 6px rgba(0,0,0,.28);position:relative;z-index:2;min-height:50px}
+.find{display:flex;align-items:center;gap:8px;border:1px solid var(--bar-line);border-radius:8px;padding:4px 10px;color:var(--bar-fg);cursor:pointer;font-size:13px;background:var(--bar-hover);white-space:nowrap}
+.find:hover{background:var(--bar-line)}
+.bar .kbd{color:var(--bar-mut);border-color:var(--bar-line)}
+.badge{background:var(--flag);color:var(--onflag);border-radius:999px;font-size:12px;font-weight:700;min-width:20px;text-align:center;padding:0 6px}
 .badge:empty{display:none}
-h1{margin:0;font-size:15px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.grow{flex:1;min-width:0}
 .refs{display:flex;gap:4px}
-.ref{font-size:12px;border:1px solid var(--line);border-radius:999px;padding:0 8px;color:var(--acc);white-space:nowrap;text-decoration:none}
-a.ref:hover{background:var(--hover)}
-.upd{font-size:12px;color:var(--mut);white-space:nowrap}
-.upd.new{color:var(--ok);font-weight:700}
+.ref{font-size:12px;border:1px solid var(--bar-line);border-radius:999px;padding:0 8px;color:var(--bar-link);white-space:nowrap;text-decoration:none}
+a.ref:hover{background:var(--bar-hover);text-decoration:underline}
+.upd{font-size:12px;color:var(--bar-mut);white-space:nowrap}
+.upd.new{color:var(--bar-new);font-weight:700}
 .hdd{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:7px 12px;background:var(--waitbg);border-bottom:1px solid var(--line);border-left:4px solid var(--wait);font-size:13px}
 .hdd[hidden]{display:none}
 .hdd small{color:var(--mut)}
 iframe{flex:1;border:0;width:100%;background:#fff}
 iframe[hidden]{display:none}
+.boxview{flex:1;overflow:auto;padding:20px 16px 40px}
+.boxview[hidden]{display:none}
+.boxview .inner{max-width:860px;margin:0 auto}
+.boxview h2{margin:0 0 2px;font-size:20px}
+.boxview .sub{color:var(--mut);font-size:13px;margin-bottom:12px}
+.hint{font-size:12px;color:var(--mut);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hint:hover{color:var(--fg);text-decoration:underline}
 .blank{flex:1;display:flex;align-items:center;justify-content:center;color:var(--mut)}
 .blank[hidden]{display:none}
 .pal{position:fixed;inset:0;background:rgba(0,0,0,.35);display:none;align-items:flex-start;justify-content:center;padding-top:10vh;z-index:30}
 .pal.on{display:flex}
 .pbox{width:min(620px,92vw);background:var(--bg);border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 40px rgba(0,0,0,.3);overflow:hidden;display:flex;flex-direction:column;max-height:70vh}
-.pbox input{border:0;border-bottom:1px solid var(--line);outline:0;padding:14px 16px;font:inherit;font-size:16px;background:transparent;color:var(--fg)}
+.pbox input{border:0;outline:0;padding:14px 16px;font:inherit;font-size:16px;background:var(--bar);color:var(--bar-fg)}
+.pbox input::placeholder{color:var(--bar-mut)}
 .list{overflow:auto;padding-bottom:6px}
 .row{display:flex;gap:8px;padding:7px 14px 7px 12px;cursor:pointer;border-left:3px solid transparent}
 .row:hover{background:var(--hover)}
@@ -53,8 +62,7 @@ iframe[hidden]{display:none}
 .toast.on{opacity:1}
 @media (max-width:760px){
  .bar{flex-wrap:wrap}
- h1{order:5;flex:1 0 100%}
- .upd{margin-left:auto}
+ .upd{display:none}
  .hide-sm{display:none}
  .pal{padding-top:0}
  .pbox{width:100vw;max-height:100vh;height:100%;border-radius:0;border:0}
@@ -63,7 +71,8 @@ iframe[hidden]{display:none}
 <div class="app">
 <div class="bar">
 <button class="find" id="find" type="button" aria-label="資料を探す">🔍 探す <span class="kbd">⌘K</span> <span class="badge" id="unread" title="未読の資料の数"></span></button>
-<h1 id="title"></h1>
+<div class="grow"></div>
+<button class="btn" id="boxbtn" type="button" title="この箱の資料の一覧へ" hidden>箱の一覧</button>
 <button class="btn mono" id="idbtn" type="button" title="IDをコピー" hidden></button>
 <span class="refs" id="refs"></span>
 <span class="upd" id="upd"></span>
@@ -72,15 +81,16 @@ iframe[hidden]{display:none}
 </div>
 <div class="hdd" id="hdd" role="status" hidden><b>外付けHDDがつながっていません</b><small>音声・動画の一部は再生できません。つなぐと、この帯は消えます。</small></div>
 <div class="blank" id="blank">⌘K か / で資料を探す</div>
+<div class="boxview" id="boxview" hidden></div>
 <iframe id="frame" title="資料" hidden></iframe>
 <div class="pal" id="pal"><div class="pbox">
-<input id="query" type="search" placeholder="題・ID・仕事で探す（↑↓で選び Enter で開く）" aria-label="資料を探す" autocomplete="off">
+<input id="query" type="search" placeholder="題・ID・仕事・ファイル名で探す（↑↓で選び Enter で開く）" aria-label="資料を探す" autocomplete="off">
 <div class="list" id="list" role="listbox"></div>
 </div></div>
 </div>
 <div class="toast" id="toast" role="status"></div>
 <script type="module">
-import { configureIds, entryKey, findEntry, formatAgo, formatTime, hashFor, isDocId, isExternalMediaDisconnected, isUnread, keyFromHash, latestEntry, linearUrl, refsOf, routeFor, searchEntries, stepIndex, titleOf } from '/__viewer/model.js';
+import { boxesOf, configureIds, entryKey, fileLabel, findEntry, formatAgo, formatTime, hashFor, isDocId, isExternalMediaDisconnected, isUnread, keyFromHash, latestEntry, linearUrl, routeFor, searchBoxes, stepIndex, titleOf } from '/__viewer/model.js';
 
 configureIds(await (await fetch('/__viewer/ids.json')).json());
 
@@ -111,7 +121,9 @@ function save() {
 }
 
 let entries = [];
+let boxes = [];
 let current = null;
+let boxId = null;
 let shown = [];
 let hl = 0;
 let justUpdated = false;
@@ -139,25 +151,12 @@ async function copy(text, message) {
 }
 
 const unreadOf = (entry) => isUnread(entry, memory.seen, memory.baseline ?? 0);
+const unreadBox = (box) => box.files.some(unreadOf);
+const boxOf = (id) => boxes.find((box) => box.id === id) ?? null;
 
-function renderBar() {
-  const count = entries.filter((entry) => unreadOf(entry) && !(current && entryKey(entry) === entryKey(current))).length;
-  $('unread').textContent = count > 0 ? String(count) : '';
-  const entry = current;
-  $('blank').hidden = entry !== null;
-  $('frame').hidden = entry === null;
-  $('idbtn').hidden = $('copy').hidden = $('open').hidden = entry === null;
+function refChips(refs) {
   $('refs').replaceChildren();
-  if (!entry) {
-    $('title').textContent = '';
-    $('upd').textContent = '';
-    return;
-  }
-  $('title').textContent = titleOf(entry);
-  $('title').title = titleOf(entry);
-  $('idbtn').textContent = entry.id;
-  $('open').href = routeFor(entry);
-  for (const ref of refsOf(entry)) {
+  for (const ref of refs) {
     const url = linearUrl(ref);
     const chip = document.createElement(url ? 'a' : 'span');
     chip.className = 'ref';
@@ -170,55 +169,70 @@ function renderBar() {
     }
     $('refs').append(chip);
   }
-  $('upd').textContent = `更新 ${justUpdated ? 'たった今' : formatAgo(entry.mtime)}`;
-  $('upd').title = formatTime(entry.mtime);
-  $('upd').classList.toggle('new', justUpdated);
-  document.title = `${titleOf(entry)} · Docview`;
 }
 
-function renderList() {
-  const matched = searchEntries(entries, $('query').value);
-  shown = matched.slice(0, MAX_ROWS);
-  hl = Math.min(hl, Math.max(0, shown.length - 1));
-  const host = $('list');
+function renderBar() {
+  const here = current?.id ?? boxId;
+  const count = boxes.filter((box) => unreadBox(box) && box.id !== here).length;
+  $('unread').textContent = count > 0 ? String(count) : '';
+  const box = boxOf(here);
+  const subject = current ?? (boxId ? { id: boxId, mtime: box?.mtime ?? 0, refs: box?.refs ?? [boxId] } : null);
+  $('blank').hidden = subject !== null;
+  $('frame').hidden = current === null;
+  $('boxview').hidden = !(current === null && boxId !== null);
+  $('idbtn').hidden = $('copy').hidden = subject === null;
+  $('open').hidden = current === null;
+  $('boxbtn').hidden = !(current && box && box.kind === 'old' && box.files.length > 1);
+  if (!subject) {
+    $('refs').replaceChildren();
+    $('upd').textContent = '';
+    return;
+  }
+  $('idbtn').textContent = subject.id;
+  if (current) $('open').href = routeFor(current);
+  refChips(current ? (box?.refs ?? [current.id]) : subject.refs);
+  $('upd').textContent = `更新 ${justUpdated ? 'たった今' : formatAgo(subject.mtime)}`;
+  $('upd').title = formatTime(subject.mtime);
+  $('upd').classList.toggle('new', justUpdated);
+  document.title = `${current ? titleOf(current) : (box?.title ?? boxId)} · Docview`;
+}
+
+// 旧の箱を開いたとき：箱の直下のHTMLの一覧（新しい順・題が無ければファイル名）
+function renderBoxView() {
+  const box = boxOf(boxId);
+  const host = $('boxview');
   host.replaceChildren();
-  shown.forEach((entry, index) => {
+  if (!box) return;
+  const inner = document.createElement('div');
+  inner.className = 'inner';
+  const title = document.createElement('h2');
+  title.textContent = box.title;
+  const sub = document.createElement('div');
+  sub.className = 'sub';
+  sub.textContent = `${box.id} · ${box.files.length}本`;
+  const list = document.createElement('div');
+  box.files.forEach((file) => {
     const row = document.createElement('div');
-    row.className = `row${unreadOf(entry) ? ' unread' : ''}${index === hl ? ' hl' : ''}`;
-    row.setAttribute('role', 'option');
+    row.className = `row${unreadOf(file) ? ' unread' : ''}`;
     const dot = document.createElement('i');
     dot.className = 'dot';
     const body = document.createElement('div');
     body.className = 'body';
-    const title = document.createElement('div');
-    title.className = 't';
-    title.textContent = titleOf(entry);
+    const name = document.createElement('div');
+    name.className = 't';
+    name.textContent = fileLabel(file);
     const meta = document.createElement('div');
     meta.className = 'meta';
-    const id = document.createElement('span');
-    id.className = 'mono';
-    id.textContent = entry.id;
-    const parts = [id];
-    if (entry.kind !== 'doc') parts.push(text('旧'));
-    const refs = entry.kind === 'doc' ? refsOf(entry) : [];
-    if (refs.length) parts.push(text(refs.join(' · ')));
-    parts.push(text(formatAgo(entry.mtime)));
-    parts.forEach((part, i) => {
-      if (i > 0) meta.append('·');
-      meta.append(part);
-    });
-    body.append(title, meta);
+    meta.textContent = `${file.file} · ${formatAgo(file.mtime)}`;
+    body.append(name, meta);
     row.append(dot, body);
-    row.addEventListener('click', () => {
-      select(entry);
-      palette(false);
-    });
-    host.append(row);
+    row.addEventListener('click', () => select(file));
+    list.append(row);
   });
-  if (matched.length === 0) host.append(note(entries.length === 0 ? '資料がありません' : '見つかりません'));
-  else if (matched.length > shown.length) host.append(note(`ほか ${matched.length - shown.length} 件。絞り込んでください`));
-  host.querySelector('.hl')?.scrollIntoView({ block: 'nearest' });
+  inner.append(title, sub, list);
+  host.append(inner);
 }
+
 function text(value) {
   const span = document.createElement('span');
   span.textContent = value;
@@ -229,6 +243,60 @@ function note(value) {
   el.className = 'note';
   el.textContent = value;
   return el;
+}
+
+function renderList() {
+  const matched = searchBoxes(boxes, $('query').value);
+  shown = matched.slice(0, MAX_ROWS);
+  hl = Math.min(hl, Math.max(0, shown.length - 1));
+  const host = $('list');
+  host.replaceChildren();
+  shown.forEach(({ box, files }, index) => {
+    const row = document.createElement('div');
+    row.className = `row${unreadBox(box) ? ' unread' : ''}${index === hl ? ' hl' : ''}`;
+    row.setAttribute('role', 'option');
+    const dot = document.createElement('i');
+    dot.className = 'dot';
+    const body = document.createElement('div');
+    body.className = 'body';
+    const title = document.createElement('div');
+    title.className = 't';
+    title.textContent = box.title;
+    const meta = document.createElement('div');
+    meta.className = 'meta';
+    const id = document.createElement('span');
+    id.className = 'mono';
+    id.textContent = box.id;
+    const parts = [id];
+    if (box.kind === 'old') parts.push(text(box.files.length > 1 ? `旧 · ${box.files.length}本` : '旧'));
+    if (box.kind === 'doc' && box.refs.length) parts.push(text(box.refs.join(' · ')));
+    parts.push(text(formatAgo(box.mtime)));
+    parts.forEach((part, i) => {
+      if (i > 0) meta.append('·');
+      meta.append(part);
+    });
+    body.append(title, meta);
+    for (const file of files) {
+      const hint = document.createElement('div');
+      hint.className = 'hint';
+      hint.textContent = file.title ? `↳ ${file.file} — ${file.title}` : `↳ ${file.file}`;
+      hint.addEventListener('click', (event) => {
+        event.stopPropagation();
+        select(file);
+        palette(false);
+      });
+      body.append(hint);
+    }
+    row.append(dot, body);
+    row.addEventListener('click', () => {
+      openBox(box);
+      palette(false);
+    });
+    host.append(row);
+  });
+  if (matched.length === 0) host.append(note(entries.length === 0 ? '資料がありません' : '見つかりません'));
+  else if (matched.length > shown.length) host.append(note(`ほか ${matched.length - shown.length} 件。絞り込んでください`));
+  host.querySelector('.hl')?.scrollIntoView({ block: 'nearest' });
 }
 
 function palette(on) {
@@ -247,9 +315,26 @@ function markSeen(entry) {
   save();
 }
 
+// 箱を開く。資料はindex.html、旧はHTMLが1本ならそれ、複数なら箱の中の一覧
+function openBox(box) {
+  if (box.kind === 'doc' || box.files.length === 1) select(box.files[0]);
+  else showBox(box.id);
+}
+
+function showBox(id) {
+  current = null;
+  boxId = id;
+  justUpdated = false;
+  $('frame').src = 'about:blank';
+  history.replaceState(null, '', `#${encodeURIComponent(id)}`);
+  renderBar();
+  renderBoxView();
+}
+
 function select(entry) {
   const changed = !current || entryKey(current) !== entryKey(entry);
   current = entry;
+  boxId = null;
   justUpdated = false;
   const url = routeFor(entry);
   if (changed || $('frame').getAttribute('src') !== url) $('frame').src = url;
@@ -290,6 +375,7 @@ async function refresh() {
     const response = await fetch('/__index.json', { cache: 'no-store' });
     if (!response.ok) return false;
     entries = await response.json();
+    boxes = boxesOf(entries);
   } catch {
     return false;
   }
@@ -325,6 +411,7 @@ async function poll() {
     }
   }
   renderBar();
+  if (boxId && !current) renderBoxView();
   if (paletteOpen()) renderList();
 }
 
@@ -343,26 +430,40 @@ $('query').addEventListener('keydown', (event) => {
     renderList();
     event.preventDefault();
   } else if (event.key === 'Enter' && shown[hl]) {
-    select(shown[hl]);
+    const { box, files } = shown[hl];
+    if (files[0]) select(files[0]);
+    else openBox(box);
     palette(false);
   } else if (event.key === 'Escape') {
     palette(false);
   }
 });
-$('idbtn').addEventListener('click', () => current && copy(current.id, `ID「${current.id}」をコピーした`));
-$('copy').addEventListener('click', () => current && copy(`${location.origin}/${hashFor(current)}`, 'リンクをコピーした'));
+$('idbtn').addEventListener('click', () => {
+  const id = current?.id ?? boxId;
+  if (id) copy(id, `ID「${id}」をコピーした`);
+});
+$('copy').addEventListener('click', () => {
+  const hash = current ? hashFor(current) : boxId ? `#${encodeURIComponent(boxId)}` : null;
+  if (hash) copy(`${location.origin}/${hash}`, 'リンクをコピーした');
+});
+$('boxbtn').addEventListener('click', () => current && showBox(current.id));
 // 作ったばかりの資料は、一覧に載るまで時間がかかる。載っていなくても、箱があれば直接開く
-async function probeDoc(id) {
-  if (!isDocId(id)) return null;
+async function probeDoc(key) {
+  // 資料の箱は`<id>`、一覧に出ない旧のサブフォルダの資料は`<id>/<パス>`
+  const [id, ...rest] = key.split('/');
+  const file = rest.length ? rest.join('/') : 'index.html';
+  const kind = rest.length ? undefined : 'doc';
+  if (kind === 'doc' ? !isDocId(id) : !/^[A-Za-z0-9-]+$/.test(id)) return null;
   try {
-    const response = await fetch(`/${id}/index.html`, { cache: 'no-store' });
-    if (!response.ok) return null;
+    const url = routeFor({ id, file });
+    const response = await fetch(url, { cache: 'no-store' });
+    if (!response.ok || !/html/.test(response.headers.get('content-type') ?? '')) return null;
     const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
     const refs = [...doc.querySelectorAll('meta[name="docview:ref"]')]
       .map((meta) => (meta.getAttribute('content') ?? '').trim())
       .filter(Boolean);
     const title = doc.title.trim();
-    return { id, file: 'index.html', kind: 'doc', mtime: 0, pending: true, ...(title ? { title } : {}), ...(refs.length ? { refs } : {}) };
+    return { id, file, mtime: 0, pending: true, ...(kind ? { kind } : {}), ...(title ? { title } : {}), ...(refs.length ? { refs } : {}) };
   } catch {
     return null;
   }
@@ -371,6 +472,15 @@ async function openFromHash() {
   const key = keyFromHash(location.hash);
   if (!key) return false;
   let entry = findEntry(entries, key);
+  if (!entry) {
+    // 旧の箱のid（`#SOL-12`）は、箱として開く
+    const box = key.includes('/') ? null : boxOf(key);
+    if (box) {
+      openBox(box);
+      palette(false);
+      return true;
+    }
+  }
   // 一覧に載っていても、題・関係が読めるのは数秒あと。箱を直接読んで補う
   if (!entry || (entry.kind === 'doc' && !entry.title)) {
     const probed = await probeDoc(entry?.id ?? key);
@@ -382,15 +492,26 @@ async function openFromHash() {
   return true;
 }
 window.addEventListener('hashchange', () => openFromHash());
-document.addEventListener('keydown', (event) => {
+// ⌘K・/・Esc。資料はiframeの中なので、本文を押すと焦点が移る。iframeを読み込むたびに、中のdocumentにも同じ受け口を付ける
+function onKey(event) {
+  const target = event.target;
+  const typing = target?.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target?.tagName);
   if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
     event.preventDefault();
     palette(!paletteOpen());
-  } else if (event.key === '/' && !event.metaKey && !event.ctrlKey && !event.altKey && event.target.tagName !== 'INPUT') {
+  } else if (event.key === '/' && !event.metaKey && !event.ctrlKey && !event.altKey && !typing) {
     event.preventDefault();
     palette(true);
   } else if (event.key === 'Escape' && paletteOpen()) {
     palette(false);
+  }
+}
+document.addEventListener('keydown', onKey);
+$('frame').addEventListener('load', () => {
+  try {
+    $('frame').contentDocument?.addEventListener('keydown', onKey);
+  } catch {
+    /* 別のoriginの頁へ移ったときは、付けられない */
   }
 });
 
