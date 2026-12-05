@@ -245,9 +245,9 @@ function sendJson(
   response.end(request.method === 'HEAD' ? undefined : body);
 }
 
-function unavailable(response: http.ServerResponse, text: string): void {
+function unavailable(response: http.ServerResponse, text: string, status = 503): void {
   if (response.destroyed || response.headersSent) return;
-  response.writeHead(503, {
+  response.writeHead(status, {
     'content-type': 'text/plain; charset=utf-8',
     'retry-after': '2',
   });
@@ -304,7 +304,14 @@ async function sendResolved(
   sendFile(request, response, resolved);
 }
 
-// 読み取りの失敗（ETIMEDOUT・ENOENTなど）で落ちない。応答の前なら404、始めた後なら接続を閉じる
+/** 最初の1回の読みを待つ上限。Driveのオンラインのみのfileは、読みの間に手元へダウンロードされる */
+const FIRST_READ_TIMEOUT_MS = 20_000;
+/** Driveのオンラインのみのfileは、最初の読みがETIMEDOUTで失敗しても、裏でダウンロードが進む。上限まで、この間隔で読み直す */
+const READ_RETRY_MS = 1000;
+
+// 読み取りの失敗（ETIMEDOUT・EDEADLK・ENOENTなど）で落ちない。
+// 応答を始める前に最初の読みを済ませ、失敗は応答にする（始めた後に切ると、clientには空の応答になる）。
+// Driveのオンラインのみのfileは、最初の読みが数秒かかる・失敗することがある。
 function sendFile(
   request: http.IncomingMessage,
   response: http.ServerResponse,
@@ -334,21 +341,59 @@ function sendFile(
     response.end();
     return;
   }
-  const stream = createReadStream(file.absolutePath, { start, end });
-  // 開く前にclientが切れたら、読まずに閉じる（閉じた応答へpipeすると例外になる）
-  response.once('close', () => stream.destroy());
-  stream.once('error', () => {
-    if (response.destroyed) return;
-    if (!response.headersSent) notFound(response);
-    else response.destroy();
+  let settled = false;
+  let stream: ReturnType<typeof createReadStream> | null = null;
+  // 開く前・最初の読みの前にclientが切れたら、読まずに閉じる（閉じた応答へpipeすると例外になる）
+  response.once('close', () => {
+    settled = true;
+    clearTimeout(timer);
+    stream?.destroy();
   });
-  // 開けてから応答を始める。開けなければ404にできる
-  stream.once('open', () => {
-    if (response.destroyed) return;
-    response.writeHead(range ? 206 : 200, headers);
-    // 途中の失敗・client切断で、双方を閉じる（errorは受けるので、processは落ちない）
-    pipeline(stream, response, () => {});
-  });
+  const timer = setTimeout(() => {
+    if (settled) return;
+    settled = true;
+    logEvent({ type: 'read-timeout', ms: FIRST_READ_TIMEOUT_MS, file: file.absolutePath });
+    stream?.destroy();
+    unavailable(response, 'Drive is slow', 504);
+  }, FIRST_READ_TIMEOUT_MS);
+  timer.unref();
+
+  const attempt = (tries: number): void => {
+    const current = createReadStream(file.absolutePath, { start, end });
+    stream = current;
+    current.once('error', (error: NodeJS.ErrnoException) => {
+      if (response.destroyed) return;
+      if (response.headersSent) {
+        response.destroy();
+        return;
+      }
+      if (settled) return;
+      // 時間切れ（FIRST_READ_TIMEOUT_MS）まで、待って読み直す
+      if (error.code === 'ETIMEDOUT') {
+        setTimeout(() => {
+          if (!settled) attempt(tries + 1);
+        }, READ_RETRY_MS).unref();
+        return;
+      }
+      settled = true;
+      clearTimeout(timer);
+      if (error.code === 'ENOENT') return notFound(response);
+      logEvent({ type: 'read-failed', code: error.code, tries, file: file.absolutePath });
+      unavailable(response, `Cannot read file: ${error.code ?? 'unknown'}`, 503);
+    });
+    // 最初の読みが済んでから応答を始める。読めなければ、404・503・504にできる
+    current.once('readable', () => {
+      if (settled || response.destroyed) return;
+      settled = true;
+      clearTimeout(timer);
+      response.writeHead(range ? 206 : 200, headers);
+      const first = current.read() as Buffer | null;
+      if (first) response.write(first);
+      // 途中の失敗・client切断で、双方を閉じる（errorは受けるので、processは落ちない）
+      pipeline(current, response, () => {});
+    });
+  };
+  attempt(1);
 }
 
 function shutdown(): void {

@@ -31,6 +31,8 @@ export interface JobSpec {
   throttle?: number;
   /** stdout・stderrの出し先 */
   log: string;
+  /** Driveのオンラインのみのfile（dataless）を、読むときにダウンロードさせる（既定ではlaunchdのjobは読めず、EDEADLKになる） */
+  materializeDataless?: boolean;
 }
 
 export interface JobInfo {
@@ -87,7 +89,7 @@ ${strings([process.execPath, CLI_FILE, ...spec.command])}
   <dict>
 ${environment}
   </dict>
-  <key>RunAtLoad</key>
+${spec.materializeDataless ? '  <key>MaterializeDatalessFiles</key>\n  <true/>\n' : ''}  <key>RunAtLoad</key>
   <true/>
 ${spec.keepAlive ? '  <key>KeepAlive</key>\n  <true/>\n' : ''}${
     spec.startInterval ? `  <key>StartInterval</key>\n  <integer>${spec.startInterval}</integer>\n` : ''
