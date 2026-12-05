@@ -1,0 +1,66 @@
+// `docview new`：資料の箱（`<根>/Docs/<id>/`）を作り、index.htmlの雛形を置く。
+// IDは暗号の乱数で作り、箱を「無いときだけ作る」（mkdirがEEXISTなら作り直す）ので、数える所も、serverも要らない。
+
+import { randomBytes } from 'node:crypto';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+
+import { DOC_ID_ALPHABET, DOC_ID_LENGTH, DOCS_DIRECTORY } from './path-policy.ts';
+
+const MAX_ATTEMPTS = 20;
+
+/** 6文字のID。256は32で割り切れるので、バイトの下位5bitを字にしても偏らない */
+export function generateDocId(bytes: (size: number) => Uint8Array = randomBytes): string {
+  return Array.from(bytes(DOC_ID_LENGTH), (byte) => DOC_ID_ALPHABET[byte & 31]).join('');
+}
+
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+export function docTemplate(title: string, refs: readonly string[]): string {
+  const metas = refs.map((ref) => `<meta name="docview:ref" content="${escapeHtml(ref)}">\n`).join('');
+  return `<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${escapeHtml(title)}</title>
+${metas}</head><body>
+<h1>${escapeHtml(title)}</h1>
+</body></html>
+`;
+}
+
+export function createDoc({
+  engineeringRoot,
+  title,
+  refs = [],
+  idSource = generateDocId,
+}: {
+  engineeringRoot: string;
+  title: string;
+  refs?: readonly string[];
+  idSource?: () => string;
+}): { id: string; dir: string } {
+  const cleanTitle = title.replace(/\s+/g, ' ').trim();
+  if (!cleanTitle) throw new Error('--title is required');
+  const cleanRefs = refs.map((ref) => ref.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  const docs = path.join(engineeringRoot, DOCS_DIRECTORY);
+  mkdirSync(docs, { recursive: true });
+  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
+    const id = idSource();
+    const dir = path.join(docs, id);
+    try {
+      mkdirSync(dir);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'EEXIST') continue;
+      throw error;
+    }
+    writeFileSync(path.join(dir, 'index.html'), docTemplate(cleanTitle, cleanRefs), { flag: 'wx' });
+    return { id, dir };
+  }
+  throw new Error('資料のIDを作れませんでした（箱が重なり続けました）');
+}

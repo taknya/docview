@@ -18,15 +18,31 @@ export interface Namespace {
   kind: 'issue' | 'project';
 }
 
-interface CompiledNamespace extends Namespace {
+/** 資料の箱（`<根>/Docs/<id>/`）。設定には書かない、docview自身の置き場 */
+export const DOCS_DIRECTORY = 'Docs';
+/** 資料のIDの文字。Crockford Base32の小文字（0-9とa-zから i・l・o・u を除いた32字） */
+export const DOC_ID_ALPHABET = '0123456789abcdefghjkmnpqrstvwxyz';
+export const DOC_ID_LENGTH = 6;
+const DOC_ID_PATTERN = new RegExp(`^[${DOC_ID_ALPHABET}]{${DOC_ID_LENGTH}}$`);
+
+interface CompiledNamespace {
+  prefix: string;
+  directory: string;
+  kind: 'issue' | 'project' | 'doc';
   pattern: RegExp;
 }
 
 let namespaces: readonly CompiledNamespace[] | null = null;
 
 export function setNamespaces(list: readonly Namespace[]): void {
-  namespaces = Object.freeze(
-    list.map((namespace) => {
+  const docs: CompiledNamespace = Object.freeze({
+    prefix: '',
+    directory: DOCS_DIRECTORY,
+    kind: 'doc',
+    pattern: DOC_ID_PATTERN,
+  });
+  namespaces = Object.freeze([
+    ...list.map((namespace) => {
       if (
         !/^[A-Za-z0-9][A-Za-z0-9-]*-$/.test(namespace.prefix) ||
         !/^[^/\\.][^/\\]*$/.test(namespace.directory) ||
@@ -39,7 +55,13 @@ export function setNamespaces(list: readonly Namespace[]): void {
         pattern: new RegExp(`^${namespace.prefix}[1-9][0-9]*$`),
       });
     }),
-  );
+    docs,
+  ]);
+}
+
+/** 資料のID（6文字のCrockford Base32）か */
+export function isDocId(id: string): boolean {
+  return DOC_ID_PATTERN.test(id);
 }
 
 /** 設定された識別子の種類。`setNamespaces`の前は例外 */

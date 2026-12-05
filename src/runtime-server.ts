@@ -86,8 +86,7 @@ const VIEWER_ASSETS: Record<string, { body: Buffer; type: string }> = {
     body: Buffer.from(
       JSON.stringify({
         issuePrefix: config.namespaces.find((namespace) => namespace.kind === 'issue')?.prefix ?? '',
-        projectPrefix:
-          config.namespaces.find((namespace) => namespace.kind === 'project')?.prefix ?? '',
+        linear: Boolean(config.linearTeam),
       }),
     ),
     type: 'application/json; charset=utf-8',
