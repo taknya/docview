@@ -1,7 +1,5 @@
-// `bin/illustrate`の命令の木。共有ドライブのHTMLを配信するmachine serviceの設定・runtime・起動・外部公開と、
+// `illustrate`の命令の木。共有フォルダのHTMLを配信するmachine serviceのruntime・起動・外部公開と、
 // URLの解決。testはbuildProgramで木を組み、`IllustrateContext`を差し替えて外部commandとngrokを偽物にする。
-
-import path from 'node:path';
 
 import {
   type CliIo,
@@ -19,7 +17,6 @@ import { Command, CommanderError } from 'commander';
 import { loadSettings } from './settings.ts';
 
 import {
-  configureIllustrate,
   ensureIllustrateRunning,
   illustrateStatus,
   installIllustrateRuntime,
@@ -74,28 +71,9 @@ export function buildProgram(context: IllustrateContext): Command {
     writeJson(context.io, { command: `illustrate ${command}`, ...result });
 
   const program = new Command('illustrate')
-    .description('共有ドライブのEngineering以下のHTMLを配信するmachine service')
+    .description('共有フォルダ以下のHTMLを配信するmachine service')
     .showHelpAfterError()
     .exitOverride();
-
-  program
-    .command('configure')
-    .description('初回のみ：共有ドライブのEngineeringとportを設定する')
-    .option('--engineering-root <path>', 'Shared drives/Sapilio/Engineering')
-    .option('--confirm', '実行する', false)
-    .action((options: Options) => {
-      requireConfirmation(options, 'illustrate configure');
-      output(
-        'configure',
-        configureIllustrate({
-          settings: settings(),
-          engineeringRoot: path.resolve(
-            context.cwd,
-            requireOption(options, 'engineering-root', 'engineeringRoot'),
-          ),
-        }),
-      );
-    });
 
   program
     .command('install')
@@ -114,7 +92,7 @@ export function buildProgram(context: IllustrateContext): Command {
   program
     .command('resolve')
     .description('issue・projectのHTMLの、local file URLと、serverのURL（直URLとビューア）')
-    .option('--id <id>', 'SOL-N・P-SOL-N')
+    .option('--id <id>', '識別子（設定のnamespacesの接頭辞＋番号。例：ABC-12）')
     .option('--file <file>', '識別子のdirectoryからの相対path（.html）')
     .option('--external', 'tunnel越しのURLも返す', false)
     .action((options: Options) => {

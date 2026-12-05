@@ -2,13 +2,12 @@
 // 単独で動く（ほかのmoduleをimportしない）。
 //
 // 取れないとき（keyが無い・通信失敗・Linearに無いissue）は、タイトルを返さない。呼び出し側は番号だけで動き続ける。
-// keyは、serverの環境にあればその場で使い、無ければ`ILLUSTRATE_SECRET_RUN`（bin/secret-run）の下で
+// keyは、serverの環境にあればその場で使い、無ければ設定の`secretRun`（`ILLUSTRATE_SECRET_RUN`。keyを環境に入れて子processを動かすcommand）の下で
 // このfileを子processとして動かして取る（keyはその子processの中にだけある）。
 
 import { execFile } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const ISSUE_PATTERN = /^SOL-(\d+)$/;
 const LINEAR_API_URL = 'https://api.linear.app/graphql';
 const BATCH_SIZE = 100;
 const REQUEST_TIMEOUT_MS = 15_000;
@@ -20,19 +19,22 @@ const RETRY_MS = 60 * 1000;
 
 export type TitleSource = (numbers: readonly number[]) => Promise<Map<number, string>>;
 
-/** `SOL-1553`なら1553。projectなど、Linearのissueでないidはnull */
-export function issueNumber(id: string): number | null {
-  const match = ISSUE_PATTERN.exec(id);
+/** 接頭辞が`ABC-`で`ABC-1553`なら1553。projectなど、issueでないidはnull */
+export function issueNumber(id: string, issuePrefix: string): number | null {
+  const match = new RegExp(`^${issuePrefix}(\\d+)$`).exec(id);
   return match ? Number(match[1]) : null;
 }
 
 export function createIssueTitles({
   source,
+  issuePrefix,
   now = Date.now,
   ttlMs = TTL_MS,
   retryMs = RETRY_MS,
 }: {
   source: TitleSource;
+  /** issueの識別子の接頭辞（例：`ABC-`） */
+  issuePrefix: string;
   now?: () => number;
   ttlMs?: number;
   retryMs?: number;
@@ -71,7 +73,7 @@ export function createIssueTitles({
   return {
     request(ids) {
       const wanted = [
-        ...new Set(ids.map(issueNumber).filter((number): number is number => number !== null)),
+        ...new Set(ids.map((id) => issueNumber(id, issuePrefix)).filter((number): number is number => number !== null)),
       ].filter(due);
       for (let start = 0; start < wanted.length; start += BATCH_SIZE) {
         const batch = wanted.slice(start, start + BATCH_SIZE);
@@ -80,7 +82,7 @@ export function createIssueTitles({
       }
     },
     titleOf(id) {
-      const number = issueNumber(id);
+      const number = issueNumber(id, issuePrefix);
       return number === null ? undefined : known.get(number)?.title;
     },
     settled() {
@@ -92,9 +94,9 @@ export function createIssueTitles({
 /** Linearへ問い合わせる（読み取りだけ）。`numbers`は整数だけを渡す */
 export async function fetchLinearTitles(
   numbers: readonly number[],
-  { apiKey, url = LINEAR_API_URL }: { apiKey: string; url?: string },
+  { apiKey, team, url = LINEAR_API_URL }: { apiKey: string; team: string; url?: string },
 ): Promise<Map<number, string>> {
-  const query = `query { issues(first: 250, filter: { team: { key: { eq: "SOL" } }, number: { in: [${numbers.join(',')}] } }) { nodes { number title } } }`;
+  const query = `query { issues(first: 250, filter: { team: { key: { eq: ${JSON.stringify(team)} } }, number: { in: [${numbers.join(',')}] } }) { nodes { number title } } }`;
   const response = await fetch(url, {
     method: 'POST',
     headers: { 'content-type': 'application/json', authorization: apiKey },
@@ -111,11 +113,11 @@ export async function fetchLinearTitles(
 }
 
 /** serverの環境から、タイトルの取り方を決める。取れる手段が無ければnull */
-export function linearTitleSource(env: NodeJS.ProcessEnv): TitleSource | null {
+export function linearTitleSource(env: NodeJS.ProcessEnv, team: string): TitleSource | null {
   const url = env.ILLUSTRATE_LINEAR_API_URL || undefined;
   if (env.LINEAR_API_KEY) {
     const apiKey = env.LINEAR_API_KEY;
-    return (numbers) => fetchLinearTitles(numbers, { apiKey, url });
+    return (numbers) => fetchLinearTitles(numbers, { apiKey, team, url });
   }
   const secretRun = env.ILLUSTRATE_SECRET_RUN;
   if (!secretRun) return null;
@@ -127,7 +129,7 @@ export function linearTitleSource(env: NodeJS.ProcessEnv): TitleSource | null {
         {
           timeout: CHILD_TIMEOUT_MS,
           maxBuffer: 1024 * 1024,
-          env: { ...env, ILLUSTRATE_SECRET_RUN: '' },
+          env: { ...env, ILLUSTRATE_SECRET_RUN: '', ILLUSTRATE_LINEAR_TEAM: team },
         },
         (error, stdout) => {
           if (error) return reject(error);
@@ -144,12 +146,13 @@ export function linearTitleSource(env: NodeJS.ProcessEnv): TitleSource | null {
     });
 }
 
-// `secret-run -- node issue-titles.ts fetch <番号...>`：keyを持つ子processとして、タイトルだけを標準出力へ返す
+// `<secretRun> -- node issue-titles.ts fetch <番号...>`：keyを持つ子processとして、タイトルだけを標準出力へ返す
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  if (process.argv[2] === 'fetch' && process.env.LINEAR_API_KEY) {
+  if (process.argv[2] === 'fetch' && process.env.LINEAR_API_KEY && process.env.ILLUSTRATE_LINEAR_TEAM) {
     const numbers = process.argv.slice(3).map(Number).filter(Number.isSafeInteger);
     fetchLinearTitles(numbers, {
       apiKey: process.env.LINEAR_API_KEY,
+      team: process.env.ILLUSTRATE_LINEAR_TEAM,
       url: process.env.ILLUSTRATE_LINEAR_API_URL || undefined,
     }).then(
       (titles) => process.stdout.write(JSON.stringify(Object.fromEntries(titles))),

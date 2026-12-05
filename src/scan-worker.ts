@@ -15,12 +15,15 @@ import {
   dataMountsConnected,
   resolveDataFile,
   resolveServedFile,
+  type Namespace,
+  setNamespaces,
 } from './path-policy.ts';
 
 export type WorkerKind = 'index' | 'media' | 'resolve';
 
 export interface ScanWorkerData {
   kind: WorkerKind;
+  namespaces: Namespace[];
   engineeringRoot: string;
   dataRoots: DataRoots;
   /** 走査が終わってから次を始めるまでの間隔（ms） */
@@ -42,6 +45,7 @@ export type ResolveReply =
   | { id: number; ok: false; message: string };
 
 const data = workerData as ScanWorkerData;
+setNamespaces(data.namespaces);
 const port = parentPort;
 if (!port) throw new Error('scan-worker must run as a worker thread');
 const post = (message: unknown): void => port.postMessage(message);

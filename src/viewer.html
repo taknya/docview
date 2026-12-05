@@ -77,7 +77,10 @@ iframe{flex:1;border:0;width:100%;background:#fff}
 </div>
 </div>
 <script type="module">
-import { detectArrival, entryKey, formatAgo, formatTime, groupEntries, hashFor, isExternalMediaDisconnected, isUpdated, keyFromHash, latestEntry, routeFor, shortId, stepKey } from '/__viewer/model.js';
+import { configureIds, detectArrival, entryKey, formatAgo, formatTime, groupEntries, hashFor, isExternalMediaDisconnected, isUpdated, keyFromHash, latestEntry, routeFor, shortId, stepKey } from '/__viewer/model.js';
+
+// 識別子の接頭辞（設定）を、番号の表示と並びより先に渡す
+configureIds(await (await fetch('/__viewer/ids.json')).json());
 
 const $ = (id) => document.getElementById(id);
 const STORAGE_KEY = 'illustrate.viewer';

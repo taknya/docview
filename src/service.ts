@@ -1,5 +1,5 @@
-// Illustrate：共有ドライブのEngineering以下のHTMLと、外付けHDDの制作data（`/data/pipeline/…`・`/data/shorts/…`・`/data/issues/…`の音声・動画・画像）を配信する、machineに1つの常駐service。
-// 設定（人の値）はLocal Stateの`config/services/illustrate.json`、runtime・processの記録は`state/services/illustrate/`に置く。
+// Illustrate：共有フォルダ以下のHTMLと、設定の置き場（`/data/<置き場>/…`）の音声・動画・画像を配信する、machineに1つの常駐service。
+// 設定（人の値）は`~/.config/illustrate/config.json`、runtime・processの記録は設定の`stateDir`に置く。
 // 外部公開のtunnel（ngrok）の設定は、設定の`tunnel`に持つ。
 
 import { type ChildProcess, spawn } from 'node:child_process';
@@ -30,13 +30,15 @@ import {
 } from './platform.ts';
 import {
   type DataRoots,
+  type Namespace,
+  setNamespaces,
   resolveServedFile,
   routeForServedFile,
 } from './path-policy.ts';
-import { configFilePath, loadSettings, readSettingsFile, type Settings } from './settings.ts';
+import { assertRequired, type Settings } from './settings.ts';
 import { hashFor } from './viewer-model.js';
 
-const ILLUSTRATE_ID = 'sapilio.illustrate';
+const ILLUSTRATE_ID = 'illustrate';
 const ILLUSTRATE_HEALTH_SCHEMA = 3;
 const ILLUSTRATE_CONFIG_SCHEMA = 3;
 const DEFAULT_ILLUSTRATE_PORT = 41783;
@@ -67,7 +69,7 @@ interface IllustratePaths {
   tunnelLock: string;
   tunnelLog: string;
   trafficPolicy: string;
-  /** 外付けHDDの制作dataの入口（Local Stateの`data/pipeline`・`data/shorts`・`data/issues`）。設定には持たず、起動のたびにLocal Stateから渡す */
+  /** `/data/<置き場>/…`で配る置き場の入口（設定の`dataRoots`） */
   dataRoots: DataRoots;
 }
 
@@ -79,6 +81,10 @@ export interface IllustrateConfig {
   port: number;
   engineeringRoot: string;
   healthPath: string;
+  /** 配信する識別子の種類（設定のnamespaces） */
+  namespaces: Namespace[];
+  /** issueのタイトルを引くLinearのteam key */
+  linearTeam?: string;
   /** 外部公開のtunnel。公開しないなら無い */
   tunnel?: { domain: string; trafficPolicy: unknown };
 }
@@ -126,7 +132,7 @@ export function illustratePaths(settings: Settings): IllustratePaths {
   };
 }
 
-/** 公開rootは共有ドライブの`Engineering`。issueは`Issues/SOL-N/`、projectは`Projects/P-SOL-N/`に置く */
+/** 公開root（共有フォルダ）。識別子ごとのdirectoryは、設定のnamespacesの置き場の下に置く */
 function validateEngineeringRoot(engineeringRoot: string | undefined): string {
   if (!engineeringRoot || !path.isAbsolute(engineeringRoot)) {
     throw new Error('Illustrate engineering root must be an absolute path');
@@ -136,40 +142,16 @@ function validateEngineeringRoot(engineeringRoot: string | undefined): string {
   if (requested !== resolved || !lstatSync(resolved).isDirectory()) {
     throw new Error('Illustrate engineering root must be a real directory, not a symlink');
   }
-  const suffix = path.join('Shared drives', 'Sapilio', 'Engineering');
-  if (resolved !== suffix && !resolved.endsWith(`${path.sep}${suffix}`)) {
-    throw new Error('Illustrate engineering root must be Shared drives/Sapilio/Engineering');
-  }
   return resolved;
 }
 
-export function configureIllustrate({
-  settings,
-  engineeringRoot,
-}: {
-  settings: Settings;
-  engineeringRoot: string;
-}): IllustrateConfig {
-  const resolvedEngineeringRoot = validateEngineeringRoot(engineeringRoot);
-  writeJsonAtomic(configFilePath(), {
-    ...readSettingsFile(),
-    engineeringRoot: resolvedEngineeringRoot,
-  });
-  return loadIllustrateConfig({ ...settings, engineeringRoot: resolvedEngineeringRoot });
-}
-
 export function loadIllustrateConfig(settings: Settings): IllustrateConfig {
+  assertRequired(settings);
   if (!Number.isSafeInteger(settings.port) || settings.port < 1024 || settings.port > 65535) {
     throw new Error(`Illustrate port is invalid: ${settings.port} (${settings.configFile})`);
   }
-  if (!settings.engineeringRoot) {
-    throw new Error(
-      [
-        `Illustrate engineering root is not set: ${settings.configFile}`,
-        '初回は illustrate configure --engineering-root <path> --confirm で作れます',
-      ].join('\n'),
-    );
-  }
+  const namespaces = settings.namespaces as Namespace[];
+  setNamespaces(namespaces);
   return {
     schemaVersion: ILLUSTRATE_CONFIG_SCHEMA,
     serviceId: ILLUSTRATE_ID,
@@ -178,6 +160,8 @@ export function loadIllustrateConfig(settings: Settings): IllustrateConfig {
     port: settings.port,
     engineeringRoot: validateEngineeringRoot(settings.engineeringRoot),
     healthPath: '/__health',
+    namespaces,
+    ...(settings.linearTeam ? { linearTeam: settings.linearTeam } : {}),
     ...(settings.tunnel ? { tunnel: settings.tunnel } : {}),
   };
 }
@@ -191,11 +175,11 @@ interface ResolvedIllustrateFile {
   serverUrl: string;
   /** ビューア（`/`）でこのHTMLを選んだ状態のURL。人間にはこれを渡す */
   viewerUrl: string;
-  /** ビューアでこのHTMLを選んだ状態を表すhash（`#SOL-N/file.html`） */
+  /** ビューアでこのHTMLを選んだ状態を表すhash（`#<id>/file.html`） */
   viewerHash: string;
 }
 
-/** `id`はLinearの識別子（issueの`SOL-N`、projectの`P-SOL-N`） */
+/** `id`は識別子（設定のnamespacesの接頭辞＋番号。例：`ABC-12`） */
 export function resolveIllustrateFile({
   settings,
   id,

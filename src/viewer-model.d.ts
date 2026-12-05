@@ -23,6 +23,7 @@ export function groupEntries(
 ): Group[];
 export function stepKey(keys: readonly string[], current: string | null, delta: number): string | null;
 export function formatTime(mtime: number): string;
+export function configureIds(ids: { issuePrefix?: string; projectPrefix?: string }): void;
 export function shortId(id: string): string;
 export function formatAgo(mtime: number, now?: number): string;
 export function isUpdated(entry: Entry, seen: Record<string, number>, baseline: number): boolean;

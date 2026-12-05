@@ -3,10 +3,19 @@
 
 /** @typedef {{ id: string, file: string, mtime: number, title?: string }} Entry */
 
-/** issueの`SOL-N`・projectの`P-SOL-N`を、番号とissue・projectの別に分ける */
+/** 識別子の接頭辞。サーバーの設定（`/__viewer/ids.json`）を、ビューアが起動時に`configureIds`で渡す */
+let issuePrefix = '';
+let projectPrefix = '';
+
+export function configureIds(ids) {
+  issuePrefix = ids.issuePrefix ?? '';
+  projectPrefix = ids.projectPrefix ?? '';
+}
+
+/** issueの`<接頭辞>N`・projectの`<接頭辞>N`を、番号とissue・projectの別に分ける */
 function idParts(id) {
   const number = Number(id.replace(/\D/g, ''));
-  return { number, project: id.startsWith('P-') ? 1 : 0 };
+  return { number, project: projectPrefix && id.startsWith(projectPrefix) ? 1 : 0 };
 }
 
 export function entryKey(entry) {
@@ -91,9 +100,9 @@ export function formatTime(mtime) {
   return `${two(date.getMonth() + 1)}-${two(date.getDate())} ${two(date.getHours())}:${two(date.getMinutes())}`;
 }
 
-/** 番号の表示。issueもprojectも、「SOL-」を外す（`SOL-1553`→`1553`、`P-SOL-5`→`P-5`） */
+/** 番号の表示。issueもprojectも、issueの接頭辞を外す（接頭辞`ABC-`なら、`ABC-1553`→`1553`、`P-ABC-5`→`P-5`） */
 export function shortId(id) {
-  return id.replace('SOL-', '');
+  return issuePrefix ? id.replace(issuePrefix, '') : id;
 }
 
 /** 「何分前」の表示。1分未満は「たった今」、24時間までは時間、48時間までは「昨日」、7日までは日、それ以上は`M/D` */

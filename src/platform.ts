@@ -1,5 +1,5 @@
 // illustrateが単独で動くための小さな部品（JSON file・lock・process識別・command実行・ngrok・CLIの出力）。
-// 製品repoの`@sapilio/dev`から必要な分だけを写した。
+// 小さな共通部品のまとまり。
 
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
@@ -85,7 +85,7 @@ type LockAttempt = 'wait' | 'removed';
 
 /**
  * 既にあるlockを調べる。持ち主が生きていれば待ち、持ち主が死んでいれば消す。
- * 持ち主が死んだlockはその場で消す。退避しても読む処理が無く、残骸がLocal Stateに溜まるだけである。
+ * 持ち主が死んだlockはその場で消す。退避しても読む処理が無く、残骸が状態の置き場に溜まるだけである。
  */
 function inspectExistingLock(
   lockPath: string,
@@ -506,7 +506,7 @@ export async function launchNgrok(
     const pid = ngrok.spawn({
       domain,
       upstream,
-      metadata: { service: 'sapilio.tunnel', role, nonce },
+      metadata: { service: 'illustrate.tunnel', role, nonce },
       logFile,
       trafficPolicyFile: trafficPolicy?.file ?? null,
     });

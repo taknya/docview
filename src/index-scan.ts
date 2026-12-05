@@ -1,11 +1,11 @@
-// Illustrateの図解の一覧。共有ドライブのIssues・Projects以下のHTMLを、更新が新しい順に返す。
+// Illustrateの図解の一覧。共有ドライブの置き場（設定のnamespaces）以下のHTMLを、更新が新しい順に返す。
 // runtime directoryへcopyされ、runtime-server.tsから単独で読まれるので、path-policy.tsと標準moduleだけをimportする。
 
 import { lstatSync, readdirSync, realpathSync } from 'node:fs';
 import { open } from 'node:fs/promises';
 import path from 'node:path';
 
-import { isHtmlExtension, isServableName, SERVED_NAMESPACES } from './path-policy.ts';
+import { isHtmlExtension, isServableName, servedNamespaces } from './path-policy.ts';
 
 export interface IllustrationEntry {
   id: string;
@@ -126,7 +126,8 @@ export function createIllustrationIndex({
     list() {
       const root = realpathSync(path.resolve(engineeringRoot));
       const entries: IllustrationEntry[] = [];
-      for (const { directory } of SERVED_NAMESPACES) {
+      const namespaces = servedNamespaces();
+      for (const { directory } of namespaces) {
         let ids: string[];
         try {
           ids = readdirSync(path.join(root, directory));
@@ -134,7 +135,7 @@ export function createIllustrationIndex({
           continue;
         }
         for (const id of ids) {
-          const namespace = SERVED_NAMESPACES.find((candidate) => candidate.pattern.test(id));
+          const namespace = namespaces.find((candidate) => candidate.pattern.test(id));
           if (namespace?.directory !== directory) continue;
           const idDirectory = path.join(root, directory, id);
           let stats;

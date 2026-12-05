@@ -10,7 +10,7 @@
 import { Worker } from 'node:worker_threads';
 
 import type { IllustrationEntry } from './index-scan.ts';
-import type { DataRoots } from './path-policy.ts';
+import type { DataRoots, Namespace } from './path-policy.ts';
 import type { ResolveJob, ResolveReply, ScanWorkerData, WorkerKind } from './scan-worker.ts';
 
 export interface Snapshot<T> {
@@ -31,6 +31,7 @@ type Request =
 
 export interface ScanServiceOptions {
   engineeringRoot: string;
+  namespaces: Namespace[];
   dataRoots: DataRoots;
   /** 構造化logを1行で出す（既定は何もしない） */
   log?: (event: Record<string, unknown>) => void;
@@ -64,6 +65,7 @@ export function createScanService(options: ScanServiceOptions) {
   const spawn = (kind: WorkerKind): Worker => {
     const workerData: ScanWorkerData = {
       kind,
+      namespaces: options.namespaces,
       engineeringRoot: options.engineeringRoot,
       dataRoots: options.dataRoots,
       intervalMs: kind === 'resolve' ? 0 : intervals[kind],

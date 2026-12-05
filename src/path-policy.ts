@@ -5,23 +5,57 @@ import { lstatSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 
 /**
- * 配信する識別子と、公開root（`Shared drives/Sapilio/Engineering`）の中の置き場。
- * URLの先頭はLinearの識別子そのもので、issue（`SOL-N`）とproject（`P-SOL-N`）は形で見分ける。
- * 識別子は自分の種類のdirectoryだけを指し、`Projects/SOL-N`のような取り違えは配信しない。
+ * 配信する識別子の種類。設定の`namespaces`から、起動のたびに`setNamespaces`で渡される。
+ * URLの先頭は識別子（例：`ABC-12`）そのもので、種類ごとに接頭辞と置き場のdirectoryを持つ。
+ * 識別子は自分の種類のdirectoryだけを指し、別の種類のdirectoryに同じ名前があっても配信しない。
  */
-export const SERVED_NAMESPACES = Object.freeze([
-  Object.freeze({ pattern: /^SOL-[1-9][0-9]*$/, directory: 'Issues' }),
-  Object.freeze({ pattern: /^P-SOL-[1-9][0-9]*$/, directory: 'Projects' }),
-]);
+export interface Namespace {
+  /** 識別子の接頭辞（例：`ABC-`）。`<接頭辞><番号>`の形だけを識別子とする */
+  prefix: string;
+  /** 公開rootの中の置き場（例：`Issues`） */
+  directory: string;
+  /** issue（Linearのissueに当たる）か、project */
+  kind: 'issue' | 'project';
+}
+
+interface CompiledNamespace extends Namespace {
+  pattern: RegExp;
+}
+
+let namespaces: readonly CompiledNamespace[] | null = null;
+
+export function setNamespaces(list: readonly Namespace[]): void {
+  namespaces = Object.freeze(
+    list.map((namespace) => {
+      if (
+        !/^[A-Za-z0-9][A-Za-z0-9-]*-$/.test(namespace.prefix) ||
+        !/^[^/\\.][^/\\]*$/.test(namespace.directory) ||
+        (namespace.kind !== 'issue' && namespace.kind !== 'project')
+      ) {
+        throw new Error(`Illustrate namespace is invalid: ${JSON.stringify(namespace)}`);
+      }
+      return Object.freeze({
+        ...namespace,
+        pattern: new RegExp(`^${namespace.prefix}[1-9][0-9]*$`),
+      });
+    }),
+  );
+}
+
+/** 設定された識別子の種類。`setNamespaces`の前は例外 */
+export function servedNamespaces(): readonly CompiledNamespace[] {
+  if (!namespaces) throw new Error('Illustrate namespaces are not configured');
+  return namespaces;
+}
 
 function namespaceDirectory(id: string): string {
-  const namespace = SERVED_NAMESPACES.find(({ pattern }) => pattern.test(id ?? ''));
+  const namespace = servedNamespaces().find(({ pattern }) => pattern.test(id ?? ''));
   if (!namespace) throw new Error(`invalid Illustrate id: ${id}`);
   return namespace.directory;
 }
 
 function isServedId(id: string | undefined): id is string {
-  return SERVED_NAMESPACES.some(({ pattern }) => pattern.test(id ?? ''));
+  return servedNamespaces().some(({ pattern }) => pattern.test(id ?? ''));
 }
 
 const SENSITIVE_NAME_PATTERN =
@@ -177,12 +211,11 @@ export function servedFileFromRequestUrl(
 }
 
 /**
- * 外付けHDDの制作dataの置き場。URLは`/data/<置き場>/<相対path>`で、置き場はLocal Stateの
- * `data/<置き場>`（入口。symlinkでよい）の中を指す。写しは作らず、元の置き場のfileをそのまま配る。
+ * 外付けHDDなどの制作dataの置き場。URLは`/data/<置き場>/<相対path>`で、置き場の名前と入口（symlinkでよい）の
+ * 対応は設定の`dataRoots`が決める。写しは作らず、元の置き場のfileをそのまま配る。
  */
-export const DATA_MOUNTS = Object.freeze(['pipeline', 'shorts', 'issues'] as const);
-export type DataMount = (typeof DATA_MOUNTS)[number];
-export type DataRoots = Partial<Record<DataMount, string>>;
+export type DataRoots = Record<string, string>;
+const MOUNT_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
 /** HDDから配るのは、音声・動画・画像だけ（HTML・JSON・台本などは配らない） */
 const DATA_EXTENSIONS = new Set([
@@ -201,14 +234,10 @@ const DATA_EXTENSIONS = new Set([
   '.svg',
 ]);
 
-function isDataMount(value: string | undefined): value is DataMount {
-  return (DATA_MOUNTS as readonly string[]).includes(value ?? '');
-}
-
 /** `/data/<置き場>/<相対path>`のrequest URLから、置き場と相対pathを取り出す。形が違えばnull */
 export function dataFileFromRequestUrl(
   requestUrl: string | undefined,
-): { mount: DataMount; relativeFile: string } | null {
+): { mount: string; relativeFile: string } | null {
   let pathname: string;
   try {
     pathname = decodeURIComponent(new URL(requestUrl ?? '', 'http://localhost').pathname);
@@ -217,12 +246,12 @@ export function dataFileFromRequestUrl(
   }
   if (pathname.endsWith('/')) return null;
   const [data, mount, ...segments] = pathname.replace(/^\/+/, '').split('/');
-  if (data !== 'data' || !isDataMount(mount) || segments.length === 0) return null;
+  if (data !== 'data' || !MOUNT_NAME.test(mount ?? '') || segments.length === 0) return null;
   return { mount, relativeFile: segments.join('/') };
 }
 
 /**
- * 置き場の入口（`data/pipeline`など。symlinkでよい）の中のfileを、実体のpathへ解決する。
+ * 置き場の入口（symlinkでよい）の中のfileを、実体のpathへ解決する。
  * 実体は入口のlink先（realpath）の中に収まり、配ってよい名前と拡張子でなければ、投げる。
  */
 export function resolveDataFile({
@@ -234,7 +263,7 @@ export function resolveDataFile({
   mount: string;
   relativeFile: string;
 }): ServedFile {
-  const entrance = isDataMount(mount) ? dataRoots[mount] : undefined;
+  const entrance = Object.hasOwn(dataRoots, mount) ? dataRoots[mount] : undefined;
   if (!entrance || !path.isAbsolute(entrance)) {
     throw new Error(`Illustrate data mount is not configured: ${mount}`);
   }
@@ -259,10 +288,9 @@ export function resolveDataFile({
   return { absolutePath, relativeFile: segments.join('/'), extension };
 }
 
-/** 外付けHDDがつながっているか（置き場の入口がすべて、実在するdirectoryに解決できるか） */
+/** 外付けHDDがつながっているか（置き場の入口がすべて、実在するdirectoryに解決できるか。置き場が無ければtrue） */
 export function dataMountsConnected(dataRoots: DataRoots): boolean {
-  return DATA_MOUNTS.every((mount) => {
-    const entrance = dataRoots[mount];
+  return Object.values(dataRoots).every((entrance) => {
     if (!entrance) return false;
     try {
       return lstatSync(realpathSync(entrance)).isDirectory();

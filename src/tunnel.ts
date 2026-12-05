@@ -1,4 +1,4 @@
-// Illustrateの外部公開。ngrokのtunnelの設定は`config/services/illustrate.json`の`tunnel`（domainとTraffic Policy）、
+// Illustrateの外部公開。ngrokのtunnelの設定は設定（`~/.config/illustrate/config.json`）の`tunnel`（domainとTraffic Policy）、
 // upstreamはIllustrateの`host`・`port`から作る。公開にはGoogle OAuthのallow-listを要り、無ければtunnelを起こさない。
 
 import {

@@ -7,7 +7,13 @@ import { pipeline } from 'node:stream';
 
 import type { IllustrationEntry } from './index-scan.ts';
 import { createIssueTitles, linearTitleSource } from './issue-titles.ts';
-import { type DataRoots, dataFileFromRequestUrl, servedFileFromRequestUrl } from './path-policy.ts';
+import {
+  type DataRoots,
+  dataFileFromRequestUrl,
+  type Namespace,
+  servedFileFromRequestUrl,
+  setNamespaces,
+} from './path-policy.ts';
 import { createScanService } from './scan-service.ts';
 
 interface RuntimeConfig {
@@ -17,22 +23,29 @@ interface RuntimeConfig {
   port: number;
   engineeringRoot: string;
   healthPath: string;
-  /** 外付けHDDの置き場（`/data/<置き場>/…`）の入口。installがLocal Stateから渡す */
+  /** 配信する識別子の種類（接頭辞と置き場）。設定の`namespaces` */
+  namespaces: Namespace[];
+  /** issueのタイトルを引くLinearのteam key。無ければタイトルは出ない */
+  linearTeam?: string;
+  /** 外付けHDDなどの置き場（`/data/<置き場>/…`）の入口。設定の`dataRoots` */
   dataRoots?: DataRoots;
 }
 
 const EXTERNAL_MEDIA_PATH = '/__external-media.json';
-const SERVICE_ID = 'sapilio.illustrate';
+const SERVICE_ID = 'illustrate';
 const config = JSON.parse(process.env.ILLUSTRATE_CONFIG ?? '{}') as RuntimeConfig;
 const sourceTreeSha = process.env.ILLUSTRATE_SOURCE_TREE_SHA;
 if (
   config.schemaVersion !== 3 ||
   config.serviceId !== SERVICE_ID ||
   !config.engineeringRoot ||
+  !Array.isArray(config.namespaces) ||
   !sourceTreeSha
 ) {
   throw new Error('invalid Illustrate runtime configuration');
 }
+
+setNamespaces(config.namespaces);
 
 const MIME_TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -69,6 +82,16 @@ const VIEWER_ASSETS: Record<string, { body: Buffer; type: string }> = {
     body: readFileSync(new URL('./viewer.html', import.meta.url)),
     type: 'text/html; charset=utf-8',
   },
+  '/__viewer/ids.json': {
+    body: Buffer.from(
+      JSON.stringify({
+        issuePrefix: config.namespaces.find((namespace) => namespace.kind === 'issue')?.prefix ?? '',
+        projectPrefix:
+          config.namespaces.find((namespace) => namespace.kind === 'project')?.prefix ?? '',
+      }),
+    ),
+    type: 'application/json; charset=utf-8',
+  },
   '/__viewer/model.js': {
     body: readFileSync(new URL('./viewer-model.js', import.meta.url)),
     type: 'text/javascript; charset=utf-8',
@@ -82,6 +105,7 @@ const logEvent = (event: Record<string, unknown>): void => {
 };
 const scan = createScanService({
   engineeringRoot: config.engineeringRoot,
+  namespaces: config.namespaces,
   dataRoots,
   log: logEvent,
 });
@@ -95,8 +119,10 @@ setInterval(() => {
   lagExpectedAt = Date.now() + LAG_CHECK_MS;
 }, LAG_CHECK_MS).unref();
 // issueのタイトルはLinearから裏で取る。取れる手段が無いときは、番号だけで動く
-const titleSource = linearTitleSource(process.env);
-const issueTitles = titleSource ? createIssueTitles({ source: titleSource }) : null;
+const issuePrefix = config.namespaces.find((namespace) => namespace.kind === 'issue')?.prefix;
+const titleSource = config.linearTeam ? linearTitleSource(process.env, config.linearTeam) : null;
+const issueTitles =
+  titleSource && issuePrefix ? createIssueTitles({ source: titleSource, issuePrefix }) : null;
 
 function notFound(response: http.ServerResponse): void {
   response.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
