@@ -70,4 +70,3 @@ docview upgrade-maintenance --confirm
 3. mise の global を `github:taknya/docview` に替え、`github:taknya/illustrate` を消す。
 4. `docview install --confirm`、`docview upgrade-maintenance --confirm`、`docview ensure-running --confirm`（installだけでは旧runtimeが有効のまま。旧版のprocess記録が残っていれば消す）。tunnelを使っていれば `docview publish`。
 
-<!-- ruleset確認 -->
