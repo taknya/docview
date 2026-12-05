@@ -31,9 +31,13 @@
 }
 ```
 
+## 資料
+
+新しい資料は`docview new`で`<engineeringRoot>/Docs/<id>/`に作る（`namespaces`には書かない、docview自身の置き場）。一覧は`index.html`の`<title>`と`docview:ref`・箱の中の最新の更新時刻を毎回読み、serverに状態を持たせない。未読はbrowserだけが覚える。
+
 ## 開発
 
-- 検査は`npm install`の後に`npm run typecheck`。
+- 検査は`npm install`の後に`npm run typecheck`と`npm test`（`test/`は、資料を作る・一覧に載る・URLを返す・画面の探す/未読という、ユーザーから見た動きだけを守る）。
 - 配るのは`v*`のtagで、GitHub ActionsがReleaseを作る（`docview_<版>.tar.gz`）。使う側は`mise.toml`の`"github:taknya/docview"`で版を固定する。
 - 常駐はlaunchd（`src/launchd.ts`・`src/supervision.ts`）。`docview service install`でserver・checkを`~/Library/LaunchAgents/`に登録する。tunnelのjobは`docview publish`で作り、`unpublish`で消す（公開中のときだけ再起動後に戻る）。launchdの操作は`launchctl bootstrap`/`bootout`/`kickstart`/`print`だけを使う。
 - `src/runtime-server.ts`・`path-policy.ts`・`index-scan.ts`・`scan-service.ts`・`scan-worker.ts`・`issue-titles.ts`は、常駐serverとして単独で動くので、node標準module以外をimportしない（`service.ts`の`RUNTIME_FILES`）。

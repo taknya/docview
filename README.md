@@ -8,7 +8,7 @@ mise の global に、node（22.18以上。ここでは24）と docview を入�
 
 ```sh
 mise use -g node@24
-mise use -g github:taknya/docview@0.4.0
+mise use -g github:taknya/docview@0.5.0
 ```
 
 どのdirectoryでも `docview status` が動けばよい。続けて、設定を置き、`docview install --confirm` のあと `docview service install` で常駐させる。
@@ -38,6 +38,20 @@ docview service uninstall   # 登録を外す（公開中ならtunnelも止め�
   - `--minimum-release-age 0s`は、miseの「公開から24時間たつまで入れない」を、この道具だけ外す。
   - `upgrade-maintenance`は、新しいruntimeを動作確認してから常駐serverを切り替え、plistのpath（版・node）も更新する。plistに新しい設定（例：`MaterializeDatalessFiles`）が増えた版のときは、続けて`docview service install`を打つ（`upgrade-maintenance`はplistの中身が同じ版では書き換えない）。
   - plistのnodeは、打ったshellの`node`になる。mise以外のnode（fnmなど）が先にPATHにあるなら、`PATH=$HOME/.local/share/mise/installs/node/24.11.0/bin:$PATH`を前に付けて打つ。
+
+## 資料を作る・開く
+
+資料は1つが1つの箱 `<engineeringRoot>/Docs/<id>/`（IDは6文字のランダム。0–9とa–zからi・l・o・uを除いた32字）。
+
+```sh
+docview new --title "題" [--ref item:518]... [--json]   # 箱とindex.htmlの雛形を作り、id・dir・urlを返す
+docview resolve <id>                                    # 資料のURL（viewerUrl）を返す
+```
+
+- 題は`index.html`の`<title>`、関係する仕事は`<meta name="docview:ref" content="item:518">`（いくつでも）。一覧はこれを毎回読む。別の設定fileも、serverの状態も持たない。
+- 箱は「無いときだけ作る」で作り、既にあればIDを作り直す。同時に作っても重ならず、serverが止まっていても作れる。
+- 画面は `http://localhost:41783/#<id>` で全幅に開く。`⌘K`（または`/`）で探す窓が開く（新しい順。題・ID・関係で絞る。↑↓で選びEnter、Escで閉じる）。未読は、browserが「IDごとに最後に見た更新時刻」を覚えて数える。開いている資料が直ると、その場で読み直す。
+- 旧の`<接頭辞><番号>/`の箱は動かさず、探す窓に「旧」として並ぶ。`#SOL-N/ファイル名`で開ける（`docview resolve --id SOL-N --file ファイル名`）。
 
 ## 設定
 

@@ -14,12 +14,15 @@ import {
 } from './platform.ts';
 import { Command, CommanderError } from 'commander';
 
+import { createDoc } from './new-doc.ts';
+import { isDocId } from './path-policy.ts';
 import { loadSettings } from './settings.ts';
 
 import {
   ensureDocviewRunning,
   docviewStatus,
   installDocviewRuntime,
+  loadDocviewConfig,
   resolveDocviewFile,
   stopDocviewMaintenance,
   upgradeDocviewRuntime,
@@ -63,6 +66,8 @@ export function createContext(overrides: Partial<DocviewContext> = {}): DocviewC
 
 type Options = Record<string, unknown>;
 
+const collect = (value: string, previous: string[]): string[] => [...previous, value];
+
 function requireOption(options: Options, name: string, key: string = name): string {
   const value = options[key];
   if (typeof value !== 'string' || value.length === 0)
@@ -99,17 +104,38 @@ export function buildProgram(context: DocviewContext): Command {
     });
 
   program
-    .command('resolve')
-    .description('issue・projectのHTMLの、local file URLと、serverのURL（直URLとビューア）')
-    .option('--id <id>', '識別子（設定のnamespacesの接頭辞＋番号。例：ABC-12）')
-    .option('--file <file>', '識別子のdirectoryからの相対path（.html）')
-    .option('--external', 'tunnel越しのURLも返す', false)
+    .command('new')
+    .description('資料の箱（Docs/<id>/）を作り、index.htmlの雛形を置く。id・dir・urlを返す（serverが止まっていても作れる）')
+    .requiredOption('--title <title>', '資料の題（`<title>`）')
+    .option('--ref <ref>', '関係する仕事（item:518・ABC-12など。何度でも）', collect, [] as string[])
+    .option('--json', 'JSONで返す', false)
     .action((options: Options) => {
       const state = settings();
+      const config = loadDocviewConfig(state);
+      const created = createDoc({
+        engineeringRoot: config.engineeringRoot,
+        title: String(options.title),
+        refs: options.ref as string[],
+      });
+      const url = `http://${config.urlHost}:${config.port}/#${created.id}`;
+      if (options.json === true) output('new', { ...created, url });
+      else context.io.stdout(`${created.id}\n${created.dir}\n${url}\n`);
+    });
+
+  program
+    .command('resolve')
+    .description('資料のURLを返す（`docview resolve <id>`）。旧のissue・projectのHTMLは`--id`と`--file`')
+    .argument('[id]', '資料のID（6文字）')
+    .option('--id <id>', '旧の識別子（設定のnamespacesの接頭辞＋番号。例：ABC-12）')
+    .option('--file <file>', '旧の識別子のdirectoryからの相対path（.html）')
+    .option('--external', 'tunnel越しのURLも返す', false)
+    .action((positional: string | undefined, options: Options) => {
+      const state = settings();
+      const id = positional ?? requireOption(options, 'id');
       const resolved = resolveDocviewFile({
         settings: state,
-        id: requireOption(options, 'id'),
-        file: requireOption(options, 'file'),
+        id,
+        file: isDocId(id) ? 'index.html' : requireOption(options, 'file'),
       });
       output('resolve', {
         ...resolved,

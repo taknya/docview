@@ -32,6 +32,7 @@ import {
   type DataRoots,
   type Namespace,
   setNamespaces,
+  isDocId,
   resolveServedFile,
   routeForServedFile,
 } from './path-policy.ts';
@@ -198,7 +199,12 @@ export function resolveDocviewFile({
     htmlOnly: true,
   });
   const route = routeForServedFile(id, resolved.relativeFile);
-  const viewerHash = hashFor({ id, file: resolved.relativeFile, mtime: 0 });
+  const viewerHash = hashFor({
+    id,
+    file: resolved.relativeFile,
+    mtime: 0,
+    ...(isDocId(id) ? { kind: 'doc' as const } : {}),
+  });
   return {
     id,
     file: resolved.relativeFile,

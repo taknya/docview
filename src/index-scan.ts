@@ -13,15 +13,18 @@ export interface IllustrationEntry {
   file: string;
   /** 更新時刻（epoch ms） */
   mtime: number;
-  /** HTMLの`<title>`。直近に更新したものだけ読む */
+  /** HTMLの`<title>`。旧の箱は直近に更新したものだけ読む */
   title?: string;
+  /** 資料の箱（Docs）だけ：`docview:ref`の値（関係する仕事）と、箱であること */
+  kind?: 'doc';
+  refs?: string[];
 }
 
 /** 題名を同時に読むfileの数 */
 const TITLE_CONCURRENCY = 4;
 /** 題名を読む範囲。共有ドライブの古いfileは開くたびに取り寄せて1個1秒以上かかるので、直近のものに絞る */
 const TITLE_WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
-const TITLE_READ_BYTES = 2048;
+const TITLE_READ_BYTES = 4096;
 const TITLE_PATTERN = /<title[^>]*>([\s\S]*?)<\/title>/i;
 const ENTITIES: Record<string, string> = {
   '&amp;': '&',
@@ -32,24 +35,59 @@ const ENTITIES: Record<string, string> = {
   '&nbsp;': ' ',
 };
 
-/** 先頭`TITLE_READ_BYTES`から題名を読む。共有ドライブでは、手元に無いfileだと取り寄せを待つ */
-async function readTitle(absolutePath: string): Promise<string | undefined> {
+function decode(text: string): string {
+  return text.replace(/&(?:amp|lt|gt|quot|#39|nbsp);/g, (entity) => ENTITIES[entity] ?? entity);
+}
+
+interface Head {
+  title: string | undefined;
+  refs: string[];
+}
+
+/** 先頭`TITLE_READ_BYTES`から題名と`docview:ref`を読む。共有ドライブでは、手元に無いfileだと取り寄せを待つ */
+async function readHead(absolutePath: string): Promise<Head> {
   let handle;
   try {
     handle = await open(absolutePath, 'r');
     const buffer = Buffer.alloc(TITLE_READ_BYTES);
     const { bytesRead } = await handle.read(buffer, 0, TITLE_READ_BYTES, 0);
-    const match = TITLE_PATTERN.exec(buffer.subarray(0, bytesRead).toString('utf8'));
-    const title = (match?.[1] ?? '')
-      .replace(/&(?:amp|lt|gt|quot|#39|nbsp);/g, (entity) => ENTITIES[entity] ?? entity)
-      .replace(/\s+/g, ' ')
-      .trim();
-    return title || undefined;
+    const head = buffer.subarray(0, bytesRead).toString('utf8');
+    const title = decode(TITLE_PATTERN.exec(head)?.[1] ?? '').replace(/\s+/g, ' ').trim();
+    const refs: string[] = [];
+    for (const [tag] of head.matchAll(/<meta\b[^>]*>/gi)) {
+      if (!/\bname\s*=\s*["']docview:ref["']/i.test(tag)) continue;
+      const content = /\bcontent\s*=\s*"([^"]*)"|\bcontent\s*=\s*'([^']*)'/i.exec(tag);
+      const ref = decode(content?.[1] ?? content?.[2] ?? '').trim();
+      if (ref) refs.push(ref);
+    }
+    return { title: title || undefined, refs };
   } catch {
-    return undefined;
+    return { title: undefined, refs: [] };
   } finally {
     await handle?.close();
   }
+}
+
+/** 箱の中の、配ってよいfileの最新の更新時刻（epoch ms）。fileが無ければ0 */
+function newestMtime(directory: string): number {
+  let newest = 0;
+  let children;
+  try {
+    children = readdirSync(directory, { withFileTypes: true });
+  } catch {
+    return 0;
+  }
+  for (const child of children) {
+    if (!isServableName(child.name) || child.isSymbolicLink()) continue;
+    const absolute = path.join(directory, child.name);
+    try {
+      if (child.isDirectory()) newest = Math.max(newest, newestMtime(absolute));
+      else if (child.isFile()) newest = Math.max(newest, Math.floor(lstatSync(absolute).mtimeMs));
+    } catch {
+      /* 読めないfileは飛ばす */
+    }
+  }
+  return newest;
 }
 
 function* htmlFiles(
@@ -85,7 +123,7 @@ export function createIllustrationIndex({
   engineeringRoot: string;
   now?: () => number;
 }): { list(): IllustrationEntry[]; settled(): Promise<void> } {
-  const titles = new Map<string, { stamp: string; title: string | undefined }>();
+  const titles = new Map<string, { stamp: string; head: Head }>();
   const waiting: { absolute: string; stamp: string }[] = [];
   const reading = new Set<string>();
   let workers = 0;
@@ -96,8 +134,8 @@ export function createIllustrationIndex({
       const job = waiting.shift();
       if (!job) break;
       workers += 1;
-      void readTitle(job.absolute).then((title) => {
-        titles.set(job.absolute, { stamp: job.stamp, title });
+      void readHead(job.absolute).then((head) => {
+        titles.set(job.absolute, { stamp: job.stamp, head });
         reading.delete(`${job.absolute}:${job.stamp}`);
         workers -= 1;
         pump();
@@ -109,17 +147,19 @@ export function createIllustrationIndex({
     }
   }
 
-  function wanted(absolute: string, stamp: string): string | undefined {
+  function wanted(absolute: string, stamp: string, urgent = false): Head | undefined {
     const cached = titles.get(absolute);
-    if (cached?.stamp === stamp) return cached.title;
+    if (cached?.stamp === stamp) return cached.head;
     const token = `${absolute}:${stamp}`;
     if (!reading.has(token)) {
       reading.add(token);
-      waiting.push({ absolute, stamp });
+      // 資料の箱は、旧の題名の読み込みの列の先頭に割り込む（作った直後に題が出るように）
+      if (urgent) waiting.unshift({ absolute, stamp });
+      else waiting.push({ absolute, stamp });
       pump();
     }
     // 書き直された直後は、読み直しが終わるまで前の題名を出す
-    return cached?.title;
+    return cached?.head;
   }
 
   return {
@@ -145,6 +185,28 @@ export function createIllustrationIndex({
             continue;
           }
           if (stats.isSymbolicLink() || !stats.isDirectory()) continue;
+          if (namespace.kind === 'doc') {
+            // 資料の箱：題・関係は`index.html`、更新時刻は箱の中でいちばん新しいfile
+            const index = path.join(idDirectory, 'index.html');
+            let indexStats;
+            try {
+              indexStats = lstatSync(index);
+            } catch {
+              continue;
+            }
+            if (indexStats.isSymbolicLink() || !indexStats.isFile()) continue;
+            const mtime = newestMtime(idDirectory) || Math.floor(indexStats.mtimeMs);
+            const head = wanted(index, `${indexStats.mtimeMs}:${indexStats.size}`, true);
+            entries.push({
+              id,
+              file: 'index.html',
+              mtime,
+              kind: 'doc',
+              ...(head?.title ? { title: head.title } : {}),
+              ...(head?.refs.length ? { refs: head.refs } : {}),
+            });
+            continue;
+          }
           for (const { file, absolute } of htmlFiles(idDirectory, '')) {
             let fileStats;
             try {
@@ -154,7 +216,7 @@ export function createIllustrationIndex({
             }
             const entry: IllustrationEntry = { id, file, mtime: Math.floor(fileStats.mtimeMs) };
             if (now() - fileStats.mtimeMs <= TITLE_WINDOW_MS) {
-              const title = wanted(absolute, `${fileStats.mtimeMs}:${fileStats.size}`);
+              const title = wanted(absolute, `${fileStats.mtimeMs}:${fileStats.size}`)?.title;
               if (title) entry.title = title;
             }
             entries.push(entry);

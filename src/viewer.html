@@ -3,117 +3,108 @@
 <title>Docview</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%2032%2032%22%3E%3Cstyle%3E.b%7Bfill:%232b5fa8%7D.l%7Bfill:%23fff%7D%40media(prefers-color-scheme:dark)%7B.b%7Bfill:%237fa8e6%7D.l%7Bfill:%23161614%7D%7D%3C/style%3E%3Crect%20class=%22b%22%20width=%2232%22%20height=%2232%22%20rx=%227%22/%3E%3Crect%20class=%22l%22%20x=%225%22%20y=%226%22%20width=%226%22%20height=%2220%22%20rx=%221.5%22%20opacity=%22.55%22/%3E%3Crect%20class=%22l%22%20x=%2214%22%20y=%226%22%20width=%2213%22%20height=%2220%22%20rx=%221.5%22/%3E%3C/svg%3E">
 <style>
-:root{--bg:#fafaf7;--fg:#1d1d1b;--mute:#6b6a64;--line:#d9d7cf;--card:#fff;--go:#2b7a4b;--wait:#b7791f;--accent:#2b5fa8;--gobg:#e3f1e8;--waitbg:#f7ecd5;--onaccent:#fff}
-@media (prefers-color-scheme:dark){:root{--bg:#161614;--fg:#ecebe5;--mute:#9a9890;--line:#3a3935;--card:#1f1f1c;--go:#5fc08a;--wait:#e0a94a;--accent:#7fa8e6;--gobg:#1d3326;--waitbg:#3a2f18;--onaccent:#10151d}}
+:root{--bg:#fff;--fg:#1d2024;--mut:#6b7078;--line:#e1e4e8;--rail:#f7f8fa;--hover:#eef1f5;--sel:#e3eafc;--acc:#2f5bd3;--ok:#1f8a4c;--wait:#b7791f;--waitbg:#f7ecd5;--onacc:#fff}
+@media (prefers-color-scheme:dark){:root{--bg:#15171a;--fg:#e8eaed;--mut:#9aa0a6;--line:#2e3238;--rail:#1b1e22;--hover:#23272c;--sel:#24304a;--acc:#8ab4f8;--ok:#5cc98a;--wait:#e0a94a;--waitbg:#3a2f18;--onacc:#10151d}}
 *{box-sizing:border-box}
 html,body{height:100%;margin:0}
-body{background:var(--bg);color:var(--fg);font:14px/1.5 -apple-system,"Hiragino Sans",sans-serif}
-.viewer{position:relative;display:grid;grid-template-columns:var(--rail-w,280px) 1fr;height:100%}
-.viewer.collapsed{grid-template-columns:1fr}
-.viewer.collapsed .rail{display:none}
-.grip{position:absolute;top:0;bottom:0;left:calc(var(--rail-w,280px) - 3px);width:7px;cursor:col-resize;z-index:4;touch-action:none}
-.grip::after{content:"";position:absolute;top:0;bottom:0;left:3px;width:1px;background:transparent}
-.grip:hover::after,.grip:focus-visible::after,.grip.drag::after{left:2px;width:3px;background:var(--accent)}
-.grip:focus-visible{outline:none}
-.viewer.collapsed:not(.dragging) .grip{display:none}
-.viewer.dragging{cursor:col-resize;user-select:none}
-.rail{border-right:1px solid var(--line);overflow:auto;background:var(--bg);min-width:0}
-.rail .head{position:sticky;top:0;background:var(--bg);padding:8px;border-bottom:1px solid var(--line);z-index:1}
-input,select,button{font:inherit;color:var(--fg)}
-.rail input{width:100%;padding:5px 8px;border:1px solid var(--line);border-radius:6px;background:var(--card)}
-.sortrow{display:flex;gap:6px;margin-top:6px}
-.sortrow select,.sortrow button{padding:3px 8px;border:1px solid var(--line);border-radius:6px;background:var(--card);cursor:pointer}
-.grp{border-bottom:1px solid var(--line)}
-.grp>.h{display:flex;align-items:flex-start;gap:8px;padding:7px 10px;cursor:pointer}
-.grp>.h:hover{background:var(--card)}
-.h .no{flex:none;min-width:2.6em;line-height:20px;color:var(--mute);font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}
-.h .tt{flex:1;min-width:0;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-height:1.4;font-weight:600}
-.h .ago{flex:none;margin-left:auto;line-height:20px;color:var(--mute);font-size:12px;white-space:nowrap}
-.f{padding:3px 10px 3px 44px;cursor:pointer;color:var(--mute);display:flex;justify-content:space-between;gap:8px}
-.f span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.f small{display:inline-flex;align-items:center;gap:6px;font-size:11px;white-space:nowrap}
-.dot{display:inline-block;width:8px;height:8px;flex:none;border-radius:50%;background:var(--accent)}
-.h .dot{margin-top:6px}
-.f:hover{background:var(--card)}
-.f.on{background:var(--accent);color:var(--onaccent)}.f.on small{color:var(--onaccent)}
-.empty{padding:16px 12px;color:var(--mute)}
-.main{position:relative;display:flex;flex-direction:column;min-width:0;height:100%}
-.bar{display:flex;gap:8px;align-items:center;padding:6px 10px;border-bottom:1px solid var(--line);color:var(--mute);font-size:12px}
-.bar .path{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.bar button{border:1px solid var(--line);background:var(--card);border-radius:6px;padding:2px 8px;cursor:pointer;white-space:nowrap}
-.bar .iconbtn{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border:1px solid var(--line);background:var(--card);border-radius:6px;color:var(--mute);text-decoration:none}
-.bar .iconbtn:hover{color:var(--fg)}
-.bar .iconbtn[hidden]{display:none}
+body{background:var(--bg);color:var(--fg);font:14px/1.5 -apple-system,"Hiragino Sans",sans-serif;overflow:hidden}
+button{font:inherit;color:inherit}
+.app{display:flex;flex-direction:column;height:100%}
+.kbd{font-size:11px;color:var(--mut);border:1px solid var(--line);border-radius:4px;padding:0 5px;font-family:ui-monospace,Menlo,monospace}
+.mono{font-family:ui-monospace,Menlo,monospace}
+.btn{font-size:12px;border:1px solid var(--line);border-radius:6px;padding:3px 9px;background:var(--bg);cursor:pointer;white-space:nowrap;text-decoration:none;color:var(--fg);display:inline-flex;align-items:center}
+.btn:hover{background:var(--hover)}
+.btn[hidden]{display:none}
+.bar{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--line);min-height:46px}
+.find{display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:8px;padding:3px 10px;color:var(--mut);cursor:pointer;font-size:13px;background:var(--bg);white-space:nowrap}
+.find:hover{background:var(--hover)}
+.badge{background:var(--acc);color:var(--onacc);border-radius:999px;font-size:11px;padding:0 6px}
+.badge:empty{display:none}
+h1{margin:0;font-size:15px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.refs{display:flex;gap:4px}
+.ref{font-size:12px;border:1px solid var(--line);border-radius:999px;padding:0 8px;color:var(--acc);white-space:nowrap;text-decoration:none}
+a.ref:hover{background:var(--hover)}
+.upd{font-size:12px;color:var(--mut);white-space:nowrap}
+.upd.new{color:var(--ok);font-weight:700}
 .hdd{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:7px 12px;background:var(--waitbg);border-bottom:1px solid var(--line);border-left:4px solid var(--wait);font-size:13px}
 .hdd[hidden]{display:none}
-.hdd small{color:var(--mute)}
-.banner{position:absolute;top:50px;left:50%;transform:translate(-50%,-12px);opacity:0;visibility:hidden;pointer-events:none;transition:opacity .18s,transform .18s,visibility .18s;z-index:5;display:flex;align-items:center;gap:12px;max-width:calc(100% - 24px);width:max-content;padding:8px 8px 8px 14px;background:var(--card);border:1px solid var(--line);border-left:4px solid var(--go);border-radius:10px;box-shadow:0 6px 24px rgba(0,0,0,.35)}
-.banner.show{opacity:1;visibility:visible;transform:translate(-50%,0);pointer-events:auto}
-.banner .t{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.banner .t small{display:block;color:var(--mute);font-size:11px}
-.banner .go{border:0;background:var(--accent);color:var(--onaccent);border-radius:6px;padding:4px 12px;font-weight:700;cursor:pointer;white-space:nowrap}
-.banner .x{border:0;background:none;color:var(--mute);cursor:pointer;font-size:16px;line-height:1;padding:4px 6px}
+.hdd small{color:var(--mut)}
 iframe{flex:1;border:0;width:100%;background:#fff}
-@media(max-width:700px){.grip{display:none}.viewer{grid-template-columns:1fr;grid-template-rows:auto 1fr}.viewer.collapsed{grid-template-rows:1fr}.rail{max-height:40vh;border-right:0;border-bottom:1px solid var(--line)}}
+iframe[hidden]{display:none}
+.blank{flex:1;display:flex;align-items:center;justify-content:center;color:var(--mut)}
+.blank[hidden]{display:none}
+.pal{position:fixed;inset:0;background:rgba(0,0,0,.35);display:none;align-items:flex-start;justify-content:center;padding-top:10vh;z-index:30}
+.pal.on{display:flex}
+.pbox{width:min(620px,92vw);background:var(--bg);border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 40px rgba(0,0,0,.3);overflow:hidden;display:flex;flex-direction:column;max-height:70vh}
+.pbox input{border:0;border-bottom:1px solid var(--line);outline:0;padding:14px 16px;font:inherit;font-size:16px;background:transparent;color:var(--fg)}
+.list{overflow:auto;padding-bottom:6px}
+.row{display:flex;gap:8px;padding:7px 14px 7px 12px;cursor:pointer;border-left:3px solid transparent}
+.row:hover{background:var(--hover)}
+.row.hl{background:var(--sel);border-left-color:var(--acc)}
+.row .dot{width:7px;height:7px;border-radius:50%;flex:none;margin-top:8px}
+.row.unread .dot{background:var(--acc)}
+.row.unread .t{font-weight:700}
+.row .body{min-width:0}
+.t{font-size:13px;line-height:1.4;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.meta{font-size:11px;color:var(--mut);display:flex;gap:5px;margin-top:2px;white-space:nowrap;overflow:hidden}
+.meta .mono{color:var(--fg);opacity:.75}
+.note{padding:10px 16px;color:var(--mut);font-size:12px}
+.toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:var(--fg);color:var(--bg);font-size:12px;padding:6px 12px;border-radius:6px;opacity:0;transition:.2s;pointer-events:none;z-index:50}
+.toast.on{opacity:1}
+@media (max-width:760px){
+ .bar{flex-wrap:wrap}
+ h1{order:5;flex:1 0 100%}
+ .upd{margin-left:auto}
+ .hide-sm{display:none}
+ .pal{padding-top:0}
+ .pbox{width:100vw;max-height:100vh;height:100%;border-radius:0;border:0}
+}
 </style></head><body>
-<div class="viewer" id="viewer">
-<nav class="rail">
-<div class="head">
-<input id="query" type="search" placeholder="issue番号・ファイル名で絞る（/）" aria-label="絞り込み">
-<div class="sortrow"><select id="sort" aria-label="並び"><option value="time">更新時刻</option><option value="id">issue ID</option></select><button id="dir" type="button" title="昇順・降順"></button></div>
-</div>
-<div id="groups"></div>
-</nav>
-<div class="grip" id="grip" role="separator" aria-orientation="vertical" aria-label="サイドバーの幅" tabindex="0" title="ドラッグで幅を調整（ダブルクリックで元に戻す）"></div>
-<div class="main">
+<div class="app">
 <div class="bar">
-<button id="toggle" type="button" title="左のパネルを開閉（[）">◧</button>
-<span class="path" id="path"></span>
-<a id="open" class="iconbtn" target="_blank" rel="noopener" title="単独で開く" aria-label="単独で開く" hidden><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 2.5h4v4M13.5 2.5 7.5 8.5M12 9.5v3a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1H6.5"/></svg></a>
+<button class="find" id="find" type="button" aria-label="資料を探す">🔍 探す <span class="kbd">⌘K</span> <span class="badge" id="unread" title="未読の資料の数"></span></button>
+<h1 id="title"></h1>
+<button class="btn mono" id="idbtn" type="button" title="IDをコピー" hidden></button>
+<span class="refs" id="refs"></span>
+<span class="upd" id="upd"></span>
+<button class="btn hide-sm" id="copy" type="button" hidden>リンクをコピー</button>
+<a class="btn" id="open" target="_blank" rel="noopener" title="資料だけを新しいタブで開く" aria-label="資料だけを新しいタブで開く" hidden>↗</a>
 </div>
 <div class="hdd" id="hdd" role="status" hidden><b>外付けHDDがつながっていません</b><small>音声・動画の一部は再生できません。つなぐと、この帯は消えます。</small></div>
-<div class="banner" id="banner" role="status" aria-live="polite"><div class="t"><small>新しい図解</small><span id="arrivalName"></span></div><button class="go" id="arrivalJump" type="button">見る</button><button class="x" id="arrivalClose" type="button" aria-label="閉じる">×</button></div>
-<iframe id="frame" title="選んだ図解"></iframe>
+<div class="blank" id="blank">⌘K か / で資料を探す</div>
+<iframe id="frame" title="資料" hidden></iframe>
+<div class="pal" id="pal"><div class="pbox">
+<input id="query" type="search" placeholder="題・ID・仕事で探す（↑↓で選び Enter で開く）" aria-label="資料を探す" autocomplete="off">
+<div class="list" id="list" role="listbox"></div>
+</div></div>
 </div>
-</div>
+<div class="toast" id="toast" role="status"></div>
 <script type="module">
-import { configureIds, detectArrival, entryKey, formatAgo, formatTime, groupEntries, hashFor, isExternalMediaDisconnected, isUpdated, keyFromHash, latestEntry, routeFor, shortId, stepKey } from '/__viewer/model.js';
+import { configureIds, entryKey, findEntry, formatAgo, formatTime, hashFor, isExternalMediaDisconnected, isUnread, keyFromHash, latestEntry, linearUrl, refsOf, routeFor, searchEntries, stepIndex, titleOf } from '/__viewer/model.js';
 
-// 識別子の接頭辞（設定）を、番号の表示と並びより先に渡す
 configureIds(await (await fetch('/__viewer/ids.json')).json());
 
 const $ = (id) => document.getElementById(id);
-const STORAGE_KEY = 'docview.viewer';
+const STORAGE_KEY = 'docview.viewer.v2';
 const POLL_MS = 5000;
+const MAX_ROWS = 100;
 
-// 開閉・並び・サイドバーの幅・開いたファイルの記録だけをブラウザに覚えさせる。保存できなくても動く
-const RAIL_DEFAULT = 280;
-const RAIL_MIN = 200;
-const RAIL_MAX = 480;
-// これより細く引くと閉じる
-const RAIL_CLOSE_BELOW = 120;
-const RAIL_STEP = 16;
-const clampRail = (width) => Math.max(RAIL_MIN, Math.min(RAIL_MAX, Math.round(width)));
-function loadSettings() {
+// 「ID（資料の箱は<id>、旧は<id>/<file>）ごとに最後に見た更新時刻」と、初めて使った時点の最新の更新時刻だけをbrowserに覚える
+function load() {
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}');
     return {
-      sortBy: saved.sortBy === 'id' ? 'id' : 'time',
-      desc: saved.desc !== false,
-      collapsed: saved.collapsed === true,
-      railWidth: Number.isFinite(saved.railWidth) ? clampRail(saved.railWidth) : RAIL_DEFAULT,
-      // 開いたファイルごとの、そのとき見た更新時刻と、初めて使った時点の最新の更新時刻
       seen: saved.seen && typeof saved.seen === 'object' ? saved.seen : {},
       baseline: Number.isFinite(saved.baseline) ? saved.baseline : null,
     };
   } catch {
-    return { sortBy: 'time', desc: true, collapsed: false, railWidth: RAIL_DEFAULT, seen: {}, baseline: null };
+    return { seen: {}, baseline: null };
   }
 }
-const settings = loadSettings();
-function saveSettings() {
+const memory = load();
+function save() {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(memory));
   } catch {
     /* 保存できない環境では、覚えないだけ */
   }
@@ -121,127 +112,150 @@ function saveSettings() {
 
 let entries = [];
 let current = null;
-let seenMtime = 0;
-let arrival = null;
-let shownKeys = [];
-const opened = new Set();
+let shown = [];
+let hl = 0;
+let justUpdated = false;
 
-// 開いたファイルの、そのとき見た更新時刻を覚える（ドットを消す）
-function markSeen(entry) {
-  settings.seen[entryKey(entry)] = entry.mtime;
-  saveSettings();
+function toast(message) {
+  const el = $('toast');
+  el.textContent = message;
+  el.classList.add('on');
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => el.classList.remove('on'), 1800);
 }
 
-function updatedDot() {
-  const dot = document.createElement('i');
-  dot.className = 'dot';
-  dot.setAttribute('role', 'img');
-  dot.setAttribute('aria-label', '更新');
-  dot.title = '更新';
-  return dot;
+async function copy(text, message) {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    const area = document.createElement('textarea');
+    area.value = text;
+    document.body.append(area);
+    area.select();
+    document.execCommand('copy');
+    area.remove();
+  }
+  toast(message);
 }
 
-function byKey(key) {
-  return entries.find((entry) => entryKey(entry) === key) ?? null;
+const unreadOf = (entry) => isUnread(entry, memory.seen, memory.baseline ?? 0);
+
+function renderBar() {
+  const count = entries.filter((entry) => unreadOf(entry) && !(current && entryKey(entry) === entryKey(current))).length;
+  $('unread').textContent = count > 0 ? String(count) : '';
+  const entry = current;
+  $('blank').hidden = entry !== null;
+  $('frame').hidden = entry === null;
+  $('idbtn').hidden = $('copy').hidden = $('open').hidden = entry === null;
+  $('refs').replaceChildren();
+  if (!entry) {
+    $('title').textContent = '';
+    $('upd').textContent = '';
+    return;
+  }
+  $('title').textContent = titleOf(entry);
+  $('title').title = titleOf(entry);
+  $('idbtn').textContent = entry.id;
+  $('open').href = routeFor(entry);
+  for (const ref of refsOf(entry)) {
+    const url = linearUrl(ref);
+    const chip = document.createElement(url ? 'a' : 'span');
+    chip.className = 'ref';
+    chip.textContent = ref;
+    if (url) {
+      chip.href = url;
+      chip.target = '_blank';
+      chip.rel = 'noopener';
+      chip.title = 'Linearで開く';
+    }
+    $('refs').append(chip);
+  }
+  $('upd').textContent = `更新 ${justUpdated ? 'たった今' : formatAgo(entry.mtime)}`;
+  $('upd').title = formatTime(entry.mtime);
+  $('upd').classList.toggle('new', justUpdated);
+  document.title = `${titleOf(entry)} · Docview`;
 }
 
-function renderRail() {
-  const query = $('query').value;
-  const groups = groupEntries(entries, { query, sortBy: settings.sortBy, desc: settings.desc });
-  const host = $('groups');
+function renderList() {
+  const matched = searchEntries(entries, $('query').value);
+  shown = matched.slice(0, MAX_ROWS);
+  hl = Math.min(hl, Math.max(0, shown.length - 1));
+  const host = $('list');
   host.replaceChildren();
-  shownKeys = [];
-  if (groups.length === 0) {
-    const empty = document.createElement('div');
-    empty.className = 'empty';
-    empty.textContent = entries.length === 0 ? '図解がありません' : '一致する図解がありません';
-    host.append(empty);
-  }
-  for (const group of groups) {
-    const section = document.createElement('div');
-    section.className = 'grp';
-    const head = document.createElement('div');
-    head.className = 'h';
-    const number = document.createElement('span');
-    number.className = 'no';
-    number.textContent = shortId(group.id);
-    head.append(number);
-    if (group.title) {
-      const title = document.createElement('span');
-      title.className = 'tt';
-      title.textContent = group.title;
-      title.title = group.title;
-      head.append(title);
-    }
-    if (group.files.some((file) => isUpdated(file, settings.seen, settings.baseline ?? 0))) {
-      head.append(updatedDot());
-    }
-    const ago = document.createElement('span');
-    ago.className = 'ago';
-    ago.textContent = formatAgo(group.latest);
-    ago.title = formatTime(group.latest);
-    head.append(ago);
-    head.addEventListener('click', () => {
-      if (opened.has(group.id)) opened.delete(group.id);
-      else opened.add(group.id);
-      renderRail();
+  shown.forEach((entry, index) => {
+    const row = document.createElement('div');
+    row.className = `row${unreadOf(entry) ? ' unread' : ''}${index === hl ? ' hl' : ''}`;
+    row.setAttribute('role', 'option');
+    const dot = document.createElement('i');
+    dot.className = 'dot';
+    const body = document.createElement('div');
+    body.className = 'body';
+    const title = document.createElement('div');
+    title.className = 't';
+    title.textContent = titleOf(entry);
+    const meta = document.createElement('div');
+    meta.className = 'meta';
+    const id = document.createElement('span');
+    id.className = 'mono';
+    id.textContent = entry.id;
+    const parts = [id];
+    if (entry.kind !== 'doc') parts.push(text('旧'));
+    const refs = entry.kind === 'doc' ? refsOf(entry) : [];
+    if (refs.length) parts.push(text(refs.join(' · ')));
+    parts.push(text(formatAgo(entry.mtime)));
+    parts.forEach((part, i) => {
+      if (i > 0) meta.append('·');
+      meta.append(part);
     });
-    section.append(head);
-    const expanded = query.trim() !== '' || opened.has(group.id) || current?.id === group.id;
-    for (const file of group.files) {
-      shownKeys.push(entryKey(file));
-      if (!expanded) continue;
-      const row = document.createElement('div');
-      row.className = `f${current && entryKey(current) === entryKey(file) ? ' on' : ''}`;
-      const label = document.createElement('span');
-      label.textContent = file.title ?? file.file;
-      label.title = file.file;
-      const time = document.createElement('small');
-      time.textContent = formatAgo(file.mtime);
-      time.title = formatTime(file.mtime);
-      if (isUpdated(file, settings.seen, settings.baseline ?? 0)) time.prepend(updatedDot());
-      row.append(label, time);
-      row.addEventListener('click', () => select(file));
-      section.append(row);
-    }
-    host.append(section);
+    body.append(title, meta);
+    row.append(dot, body);
+    row.addEventListener('click', () => {
+      select(entry);
+      palette(false);
+    });
+    host.append(row);
+  });
+  if (matched.length === 0) host.append(note(entries.length === 0 ? '資料がありません' : '見つかりません'));
+  else if (matched.length > shown.length) host.append(note(`ほか ${matched.length - shown.length} 件。絞り込んでください`));
+  host.querySelector('.hl')?.scrollIntoView({ block: 'nearest' });
+}
+function text(value) {
+  const span = document.createElement('span');
+  span.textContent = value;
+  return span;
+}
+function note(value) {
+  const el = document.createElement('div');
+  el.className = 'note';
+  el.textContent = value;
+  return el;
+}
+
+function palette(on) {
+  $('pal').classList.toggle('on', on);
+  if (on) {
+    $('query').value = '';
+    hl = 0;
+    renderList();
+    setTimeout(() => $('query').focus(), 0);
   }
 }
+const paletteOpen = () => $('pal').classList.contains('on');
 
-function renderBanner() {
-  $('banner').classList.toggle('show', arrival !== null);
-  if (arrival) $('arrivalName').textContent = `${arrival.id} · ${arrival.title ?? arrival.file}`;
+function markSeen(entry) {
+  memory.seen[entryKey(entry)] = entry.mtime;
+  save();
 }
 
-// ×で閉じたら、その図解は知らせ済みにして、次の検知で戻さない
-function dismissArrival() {
-  if (!arrival) return;
-  seenMtime = Math.max(seenMtime, arrival.mtime);
-  if (current && entryKey(arrival) === entryKey(current)) current = arrival;
-  arrival = null;
-  renderBanner();
-}
-
-function select(entry, { reload = false } = {}) {
+function select(entry) {
+  const changed = !current || entryKey(current) !== entryKey(entry);
   current = entry;
-  opened.add(entry.id);
+  justUpdated = false;
   const url = routeFor(entry);
-  const frame = $('frame');
-  if (reload && frame.contentWindow && frame.getAttribute('src') === url) {
-    frame.contentWindow.location.replace(url);
-  } else {
-    frame.src = url;
-  }
-  $('path').textContent = entryKey(entry);
-  $('open').href = url;
-  $('open').hidden = false;
-  document.title = `${entry.title ?? entry.file} · Docview`;
-  seenMtime = Math.max(seenMtime, entry.mtime);
+  if (changed || $('frame').getAttribute('src') !== url) $('frame').src = url;
   markSeen(entry);
-  if (arrival && entryKey(arrival) === entryKey(entry)) arrival = null;
   history.replaceState(null, '', hashFor(entry));
-  renderBanner();
-  renderRail();
+  renderBar();
 }
 
 // iframeだけを読み込み直す。スクロール位置は保つ
@@ -296,141 +310,83 @@ async function refreshExternalMedia() {
 async function poll() {
   refreshExternalMedia();
   if (!(await refresh())) return;
-  // 見ている図が書き直されたときは、知らせずに、その場で最新にする
+  // 開いている資料が直ったら、その場で読み直す
   if (current) {
-    const fresh = byKey(entryKey(current));
+    const fresh = entries.find((entry) => entryKey(entry) === entryKey(current));
     if (fresh && fresh.mtime > current.mtime) {
       current = fresh;
-      seenMtime = Math.max(seenMtime, fresh.mtime);
+      justUpdated = true;
       markSeen(fresh);
       reloadInPlace(routeFor(fresh));
     }
   }
-  const found = detectArrival(entries, seenMtime);
-  arrival = found && !(current && entryKey(found) === entryKey(current) && found.mtime <= current.mtime) ? found : null;
-  renderBanner();
-  renderRail();
+  renderBar();
+  if (paletteOpen()) renderList();
 }
 
-function applyRailWidth() {
-  const grip = $('grip');
-  $('viewer').style.setProperty('--rail-w', `${settings.railWidth}px`);
-  grip.setAttribute('aria-valuemin', String(RAIL_MIN));
-  grip.setAttribute('aria-valuemax', String(RAIL_MAX));
-  grip.setAttribute('aria-valuenow', String(settings.railWidth));
-}
-
-function applySettings() {
-  $('viewer').classList.toggle('collapsed', settings.collapsed);
-  applyRailWidth();
-  $('sort').value = settings.sortBy;
-  $('dir').textContent = settings.desc ? '↓' : '↑';
-  $('dir').title = settings.desc ? '降順（押すと昇順）' : '昇順（押すと降順）';
-}
-
-$('sort').addEventListener('change', () => {
-  settings.sortBy = $('sort').value === 'id' ? 'id' : 'time';
-  settings.desc = true;
-  saveSettings();
-  applySettings();
-  renderRail();
+$('find').addEventListener('click', () => palette(true));
+$('pal').addEventListener('click', (event) => {
+  if (event.target === $('pal')) palette(false);
 });
-$('dir').addEventListener('click', () => {
-  settings.desc = !settings.desc;
-  saveSettings();
-  applySettings();
-  renderRail();
+$('query').addEventListener('input', () => {
+  hl = 0;
+  renderList();
 });
-$('toggle').addEventListener('click', () => {
-  settings.collapsed = !settings.collapsed;
-  saveSettings();
-  applySettings();
-});
-$('query').addEventListener('input', renderRail);
-
-// 境目：ドラッグ・キー・ダブルクリックで幅を変える。細く引くと閉じる
-const grip = $('grip');
-function setRailWidth(width) {
-  settings.railWidth = clampRail(width);
-  applyRailWidth();
-}
-function endDrag() {
-  grip.classList.remove('drag');
-  $('viewer').classList.remove('dragging');
-  saveSettings();
-}
-grip.addEventListener('pointerdown', (event) => {
-  grip.setPointerCapture(event.pointerId);
-  grip.classList.add('drag');
-  $('viewer').classList.add('dragging');
-  event.preventDefault();
-});
-grip.addEventListener('pointermove', (event) => {
-  if (!grip.hasPointerCapture(event.pointerId)) return;
-  if (event.clientX < RAIL_CLOSE_BELOW) {
-    settings.collapsed = true;
-  } else {
-    settings.collapsed = false;
-    setRailWidth(event.clientX);
-  }
-  applySettings();
-});
-grip.addEventListener('pointerup', endDrag);
-grip.addEventListener('pointercancel', endDrag);
-grip.addEventListener('dblclick', () => {
-  setRailWidth(RAIL_DEFAULT);
-  saveSettings();
-});
-grip.addEventListener('keydown', (event) => {
-  const next = { ArrowLeft: settings.railWidth - RAIL_STEP, ArrowRight: settings.railWidth + RAIL_STEP, Home: RAIL_MIN, End: RAIL_MAX }[event.key];
-  if (next === undefined) return;
-  event.preventDefault();
-  setRailWidth(next);
-  saveSettings();
-});
-$('arrivalJump').addEventListener('click', () => {
-  if (arrival) select(arrival, { reload: true });
-});
-$('arrivalClose').addEventListener('click', dismissArrival);
-window.addEventListener('hashchange', () => {
-  const entry = byKey(keyFromHash(location.hash) ?? '');
-  if (entry && (!current || entryKey(entry) !== entryKey(current))) select(entry);
-});
-document.addEventListener('keydown', (event) => {
-  if (event.metaKey || event.ctrlKey || event.altKey) return;
-  if (event.target === $('query')) {
-    if (event.key === 'Escape') $('query').blur();
-    return;
-  }
-  if (event.key === '[') {
-    $('toggle').click();
-  } else if (event.key === '/') {
+$('query').addEventListener('keydown', (event) => {
+  if (event.isComposing) return;
+  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    hl = stepIndex(shown.length, hl, event.key === 'ArrowDown' ? 1 : -1);
+    renderList();
     event.preventDefault();
-    settings.collapsed = false;
-    saveSettings();
-    applySettings();
-    $('query').focus();
-  } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-    const next = byKey(stepKey(shownKeys, current ? entryKey(current) : null, event.key === 'ArrowDown' ? 1 : -1) ?? '');
-    if (next) {
-      event.preventDefault();
-      select(next);
+  } else if (event.key === 'Enter' && shown[hl]) {
+    select(shown[hl]);
+    palette(false);
+  } else if (event.key === 'Escape') {
+    palette(false);
+  }
+});
+$('idbtn').addEventListener('click', () => current && copy(current.id, `ID「${current.id}」をコピーした`));
+$('copy').addEventListener('click', () => current && copy(`${location.origin}/${hashFor(current)}`, 'リンクをコピーした'));
+// 作ったばかりの資料は、一覧に載るまで数秒かかる。リンクで開かれたら、載るのを待つ
+async function openFromHash(retries) {
+  const key = keyFromHash(location.hash);
+  if (!key) return false;
+  for (let attempt = 0; attempt <= retries; attempt += 1) {
+    const entry = findEntry(entries, key);
+    if (entry) {
+      if (!current || entryKey(entry) !== entryKey(current)) select(entry);
+      palette(false);
+      return true;
+    }
+    if (attempt < retries) {
+      await new Promise((resolve) => setTimeout(resolve, 2500));
+      await refresh();
     }
   }
+  return false;
+}
+window.addEventListener('hashchange', () => openFromHash(3));
+document.addEventListener('keydown', (event) => {
+  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+    event.preventDefault();
+    palette(!paletteOpen());
+  } else if (event.key === '/' && !event.metaKey && !event.ctrlKey && !event.altKey && event.target.tagName !== 'INPUT') {
+    event.preventDefault();
+    palette(true);
+  } else if (event.key === 'Escape' && paletteOpen()) {
+    palette(false);
+  }
 });
 
-applySettings();
 await refresh();
 refreshExternalMedia();
-seenMtime = latestEntry(entries)?.mtime ?? 0;
-// 初めて使うときは、その時点で一覧にあるものをすべて「見た」ことにする（大量にドットが付かないように）
-if (settings.baseline === null) {
-  settings.baseline = seenMtime;
-  saveSettings();
+// 初めて使うときは、その時点で一覧にあるものをすべて「見た」ことにする（大量に未読が付かないように）
+if (memory.baseline === null) {
+  memory.baseline = latestEntry(entries)?.mtime ?? 0;
+  save();
 }
-const wanted = byKey(keyFromHash(location.hash) ?? '') ?? latestEntry(entries);
-if (wanted) select(wanted);
-else renderRail();
+renderBar();
+if (!(await openFromHash(location.hash.length > 1 ? 4 : 0))) palette(true);
 setInterval(poll, POLL_MS);
 </script>
 </body></html>
