@@ -4,12 +4,12 @@
 import {
   createNgrok,
   launchNgrok,
-  type LocalState,
   type Ngrok,
   readJsonFile,
   stopNgrokRecord,
   type TunnelState,
-} from '@sapilio/dev';
+} from './platform.ts';
+import type { Settings } from './settings.ts';
 
 import { type IllustrateConfig, illustratePaths, loadIllustrateConfig } from './service.ts';
 
@@ -42,11 +42,11 @@ function hasGoogleAllowList(policy: unknown): boolean {
 
 /** 設定のtunnelとupstream。設定に無い、またはdomainが不正なら例外 */
 function tunnelSettings(
-  localState: LocalState,
+  settings: Settings,
   config: IllustrateConfig,
 ): { domain: string; upstream: string; trafficPolicy: unknown } {
   const { tunnel } = config;
-  const file = illustratePaths(localState).config;
+  const file = illustratePaths(settings).config;
   if (!tunnel) {
     throw new Error(
       `Illustrate tunnel is not configured: ${file} の tunnel（domain・trafficPolicy）を置いてください`,
@@ -64,13 +64,13 @@ function tunnelSettings(
 
 /** tunnelを起こす（動いていれば使い回す。冪等）。公開URLのoriginも返す */
 export async function publishIllustrate(
-  { localState }: { localState: LocalState },
+  { settings }: { settings: Settings },
   ngrok: Ngrok = createNgrok(),
 ): Promise<{ action: 'start' | 'reuse'; tunnel: TunnelState; url: string }> {
-  const paths = illustratePaths(localState);
+  const paths = illustratePaths(settings);
   const { domain, upstream, trafficPolicy } = tunnelSettings(
-    localState,
-    loadIllustrateConfig(localState),
+    settings,
+    loadIllustrateConfig(settings),
   );
   if (!hasGoogleAllowList(trafficPolicy)) {
     throw new Error('illustrate tunnel requires a Google OAuth allow-list Traffic Policy');
@@ -94,23 +94,23 @@ export async function publishIllustrate(
 
 /** tunnelを止めて記録を消す。公開していなければ何もしない */
 export async function unpublishIllustrate(
-  { localState }: { localState: LocalState },
+  { settings }: { settings: Settings },
   ngrok: Ngrok = createNgrok(),
 ): Promise<{ stopped: boolean; tunnel: TunnelState | null }> {
-  const paths = illustratePaths(localState);
+  const paths = illustratePaths(settings);
   return stopNgrokRecord({ recordFile: paths.tunnelRecord, lockFile: paths.tunnelLock }, ngrok);
 }
 
 /** tunnel越しのビューアのURL（`hash`でHTMLを選んだ状態）。条件は`illustrateExternalUrl`と同じ */
-export function illustrateExternalViewerUrl(localState: LocalState, hash: string): string {
-  return `${illustrateExternalUrl(localState, '/')}${hash}`;
+export function illustrateExternalViewerUrl(settings: Settings, hash: string): string {
+  return `${illustrateExternalUrl(settings, '/')}${hash}`;
 }
 
 /** tunnel越しのURL。Illustrateのtunnelが設定どおりに動いているときだけ組み立てる */
-export function illustrateExternalUrl(localState: LocalState, route: string): string {
-  const { domain, upstream } = tunnelSettings(localState, loadIllustrateConfig(localState));
+export function illustrateExternalUrl(settings: Settings, route: string): string {
+  const { domain, upstream } = tunnelSettings(settings, loadIllustrateConfig(settings));
   const tunnel = readJsonFile<TunnelState>(
-    illustratePaths(localState).tunnelRecord,
+    illustratePaths(settings).tunnelRecord,
     'tunnel state',
   );
   if (tunnel?.domain !== domain || tunnel.upstream !== upstream) {

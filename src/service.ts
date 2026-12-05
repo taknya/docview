@@ -22,21 +22,18 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import {
   assertProcessIdentity,
-  defaultRunner,
   inspectProcess,
-  type LocalState,
   type ProcessIdentity,
   readJsonFile,
-  type Runner,
   withDirectoryLock,
   writeJsonAtomic,
-} from '@sapilio/dev';
+} from './platform.ts';
 import {
-  DATA_MOUNTS,
   type DataRoots,
   resolveServedFile,
   routeForServedFile,
 } from './path-policy.ts';
+import { configFilePath, loadSettings, readSettingsFile, type Settings } from './settings.ts';
 import { hashFor } from './viewer-model.js';
 
 const ILLUSTRATE_ID = 'sapilio.illustrate';
@@ -111,12 +108,11 @@ interface ProcessState {
   port: number;
 }
 
-export function illustratePaths(localState: LocalState): IllustratePaths {
-  const root = localState.serviceDirectory('illustrate');
+export function illustratePaths(settings: Settings): IllustratePaths {
+  const root = settings.stateDir;
   return {
     root,
-    /** 設定は人の値なので、stateではなく`config/services/`にある */
-    config: localState.serviceConfigFile('illustrate'),
+    config: settings.configFile,
     runtime: path.join(root, 'runtime'),
     activeRuntime: path.join(root, 'active-runtime.json'),
     process: path.join(root, 'process.json'),
@@ -126,9 +122,7 @@ export function illustratePaths(localState: LocalState): IllustratePaths {
     tunnelLock: path.join(root, '.tunnel.lock'),
     tunnelLog: path.join(root, 'ngrok.log'),
     trafficPolicy: path.join(root, 'traffic-policy.json'),
-    dataRoots: Object.fromEntries(
-      DATA_MOUNTS.map((mount) => [mount, localState.dataDirectory(mount)]),
-    ),
+    dataRoots: settings.dataRoots,
   };
 }
 
@@ -150,59 +144,41 @@ function validateEngineeringRoot(engineeringRoot: string | undefined): string {
 }
 
 export function configureIllustrate({
-  localState,
+  settings,
   engineeringRoot,
 }: {
-  localState: LocalState;
+  settings: Settings;
   engineeringRoot: string;
 }): IllustrateConfig {
-  const paths = illustratePaths(localState);
   const resolvedEngineeringRoot = validateEngineeringRoot(engineeringRoot);
-  mkdirSync(paths.root, { recursive: true, mode: 0o700 });
-  mkdirSync(path.dirname(paths.config), { recursive: true, mode: 0o700 });
-  const previous = readJsonFile<Partial<IllustrateConfig>>(paths.config, 'Illustrate config');
-  const config: IllustrateConfig = {
+  writeJsonAtomic(configFilePath(), {
+    ...readSettingsFile(),
+    engineeringRoot: resolvedEngineeringRoot,
+  });
+  return loadIllustrateConfig({ ...settings, engineeringRoot: resolvedEngineeringRoot });
+}
+
+export function loadIllustrateConfig(settings: Settings): IllustrateConfig {
+  if (!Number.isSafeInteger(settings.port) || settings.port < 1024 || settings.port > 65535) {
+    throw new Error(`Illustrate port is invalid: ${settings.port} (${settings.configFile})`);
+  }
+  if (!settings.engineeringRoot) {
+    throw new Error(
+      [
+        `Illustrate engineering root is not set: ${settings.configFile}`,
+        '初回は illustrate configure --engineering-root <path> --confirm で作れます',
+      ].join('\n'),
+    );
+  }
+  return {
     schemaVersion: ILLUSTRATE_CONFIG_SCHEMA,
     serviceId: ILLUSTRATE_ID,
     host: '127.0.0.1',
     urlHost: 'localhost',
-    port: DEFAULT_ILLUSTRATE_PORT,
-    engineeringRoot: resolvedEngineeringRoot,
+    port: settings.port,
+    engineeringRoot: validateEngineeringRoot(settings.engineeringRoot),
     healthPath: '/__health',
-    ...(previous?.tunnel ? { tunnel: previous.tunnel } : {}),
-  };
-  writeJsonAtomic(paths.config, config);
-  return config;
-}
-
-export function loadIllustrateConfig(localState: LocalState): IllustrateConfig {
-  const paths = illustratePaths(localState);
-  const config = readJsonFile<IllustrateConfig>(paths.config, 'Illustrate config');
-  if (config === null) {
-    throw new Error(
-      [
-        `Illustrate config is missing: ${paths.config}`,
-        `${paths.config} に置いてください。初回は bin/illustrate configure --engineering-root <path> --confirm で作れます`,
-      ].join('\n'),
-    );
-  }
-  if (
-    !config ||
-    config.schemaVersion !== ILLUSTRATE_CONFIG_SCHEMA ||
-    config.serviceId !== ILLUSTRATE_ID ||
-    config.host !== '127.0.0.1' ||
-    !Number.isSafeInteger(config.port) ||
-    config.port < 1024 ||
-    config.port > 65535 ||
-    config.healthPath !== '/__health'
-  ) {
-    throw new Error(
-      `Illustrate config is missing or invalid: ${paths.config}. Run illustrate configure.`,
-    );
-  }
-  return {
-    ...config,
-    engineeringRoot: validateEngineeringRoot(config.engineeringRoot),
+    ...(settings.tunnel ? { tunnel: settings.tunnel } : {}),
   };
 }
 
@@ -221,15 +197,15 @@ interface ResolvedIllustrateFile {
 
 /** `id`はLinearの識別子（issueの`SOL-N`、projectの`P-SOL-N`） */
 export function resolveIllustrateFile({
-  localState,
+  settings,
   id,
   file,
 }: {
-  localState: LocalState;
+  settings: Settings;
   id: string;
   file: string;
 }): ResolvedIllustrateFile {
-  const config = loadIllustrateConfig(localState);
+  const config = loadIllustrateConfig(settings);
   const resolved = resolveServedFile({
     engineeringRoot: config.engineeringRoot,
     id,
@@ -250,29 +226,13 @@ export function resolveIllustrateFile({
   };
 }
 
-function sourceTreeSha(sourceRoot: string, runner: Runner): string {
-  const relativeSource = path.relative(path.resolve(sourceRoot), SOURCE_DIRECTORY);
-  if (
-    relativeSource === '..' ||
-    relativeSource.startsWith(`..${path.sep}`) ||
-    path.isAbsolute(relativeSource)
-  ) {
-    throw new Error('Illustrate runtime source is outside the selected source root');
-  }
-  const dirty = runner.run('git', ['status', '--porcelain', '--', relativeSource], {
-    cwd: sourceRoot,
-  });
-  if (dirty.error || dirty.status !== 0 || dirty.stdout.trim()) {
-    throw new Error('Illustrate runtime must be committed before install');
-  }
-  const result = runner.run('git', ['rev-parse', 'HEAD^{tree}'], {
-    cwd: sourceRoot,
-  });
-  if (!result.error && result.status === 0 && /^[a-f0-9]{40,64}$/.test(result.stdout.trim())) {
-    return result.stdout.trim();
-  }
+/** runtimeのfileの内容から決める版。同じ内容なら同じ値で、内容が変わるとruntimeが入れ替わる */
+function sourceTreeSha(): string {
   const hash = createHash('sha256');
-  for (const name of RUNTIME_FILES) hash.update(readFileSync(path.join(SOURCE_DIRECTORY, name)));
+  for (const name of RUNTIME_FILES) {
+    hash.update(name);
+    hash.update(readFileSync(path.join(SOURCE_DIRECTORY, name)));
+  }
   return hash.digest('hex');
 }
 
@@ -303,25 +263,17 @@ function verifyRuntimeBundle(runtimeDirectory: string, files: string[]): boolean
 }
 
 interface InstallRuntimeRequest {
-  localState: LocalState;
-  sourceRoot: string;
-  sha?: string | undefined;
-  runner?: Runner;
+  settings: Settings;
 }
 
-export function installIllustrateRuntime({
-  localState,
-  sourceRoot,
-  sha,
-  runner = defaultRunner,
-}: InstallRuntimeRequest): {
+export function installIllustrateRuntime({ settings }: InstallRuntimeRequest): {
   sourceTreeSha: string;
   runtimeDirectory: string;
   activated: boolean;
 } {
-  const paths = illustratePaths(localState);
-  loadIllustrateConfig(localState);
-  const sourceSha = sha ?? sourceTreeSha(sourceRoot, runner);
+  const paths = illustratePaths(settings);
+  loadIllustrateConfig(settings);
+  const sourceSha = sourceTreeSha();
   if (!/^[a-f0-9]{40,64}$/.test(sourceSha)) throw new Error('source tree SHA is invalid');
   const destination = path.join(paths.runtime, sourceSha);
   mkdirSync(paths.runtime, { recursive: true, mode: 0o700 });
@@ -433,14 +385,9 @@ async function waitForHealth(
   return null;
 }
 
-/** issueのタイトルをLinearから取るときに、keyを渡してくれるcommand。無ければ空（タイトルは出ず、番号だけで動く） */
-function secretRunPath(): string {
-  const candidate = path.resolve(SOURCE_DIRECTORY, '../../../bin/secret-run');
-  return existsSync(candidate) ? candidate : '';
-}
-
 function spawnRuntime({
   paths,
+  secretRun,
   config,
   runtime,
   port = config.port,
@@ -448,6 +395,7 @@ function spawnRuntime({
   detached = true,
 }: {
   paths: IllustratePaths;
+  secretRun: string;
   config: IllustrateConfig;
   runtime: { sourceTreeSha: string; runtimeDirectory: string };
   port?: number;
@@ -469,7 +417,7 @@ function spawnRuntime({
           dataRoots: paths.dataRoots,
         }),
         ILLUSTRATE_SOURCE_TREE_SHA: runtime.sourceTreeSha,
-        ILLUSTRATE_SECRET_RUN: secretRunPath(),
+        ILLUSTRATE_SECRET_RUN: secretRun,
       },
       stdio: ['ignore', output, output],
     },
@@ -496,9 +444,9 @@ interface IllustrateStatus {
   url: string;
 }
 
-export async function illustrateStatus(localState: LocalState): Promise<IllustrateStatus> {
-  const paths = illustratePaths(localState);
-  const config = loadIllustrateConfig(localState);
+export async function illustrateStatus(settings: Settings): Promise<IllustrateStatus> {
+  const paths = illustratePaths(settings);
+  const config = loadIllustrateConfig(settings);
   const runtime = activeRuntime(paths);
   const health = await fetchHealth(config);
   const state = readJsonFile<ProcessState>(paths.process, 'Illustrate process state');
@@ -514,12 +462,12 @@ export async function illustrateStatus(localState: LocalState): Promise<Illustra
 }
 
 export async function ensureIllustrateRunning({
-  localState,
+  settings,
 }: {
-  localState: LocalState;
+  settings: Settings;
 }): Promise<{ reused: boolean; health: IllustrateHealth | null }> {
-  const paths = illustratePaths(localState);
-  const config = loadIllustrateConfig(localState);
+  const paths = illustratePaths(settings);
+  const config = loadIllustrateConfig(settings);
   const runtime = activeRuntime(paths);
   const existing = await fetchHealth(config);
   if (validHealth(existing, config, runtime.sourceTreeSha)) {
@@ -535,7 +483,7 @@ export async function ensureIllustrateRunning({
     if (afterLock) {
       throw new Error(`fixed port ${config.port} is occupied by a different HTTP service`);
     }
-    const { child } = spawnRuntime({ paths, config, runtime });
+    const { child } = spawnRuntime({ paths, secretRun: settings.secretRun, config, runtime });
     const health = await waitForHealth(config, runtime.sourceTreeSha);
     if (!health) {
       child.kill('SIGTERM');
@@ -568,31 +516,21 @@ async function stopRecordedProcess(
 }
 
 export async function stopIllustrateMaintenance({
-  localState,
+  settings,
 }: {
-  localState: LocalState;
+  settings: Settings;
 }): Promise<{ stopped: boolean; reason?: string; pid?: number }> {
-  return stopRecordedProcess(illustratePaths(localState));
+  return stopRecordedProcess(illustratePaths(settings));
 }
 
-export async function upgradeIllustrateRuntime({
-  localState,
-  sourceRoot,
-  sha,
-  runner = defaultRunner,
-}: InstallRuntimeRequest): Promise<{
+export async function upgradeIllustrateRuntime({ settings }: InstallRuntimeRequest): Promise<{
   upgraded: boolean;
   sourceTreeSha: string;
   health?: IllustrateHealth | null;
 }> {
-  const paths = illustratePaths(localState);
-  const installed = installIllustrateRuntime({
-    localState,
-    sourceRoot,
-    sha,
-    runner,
-  });
-  const config = loadIllustrateConfig(localState);
+  const paths = illustratePaths(settings);
+  const installed = installIllustrateRuntime({ settings });
+  const config = loadIllustrateConfig(settings);
   const current = activeRuntime(paths, { verify: false });
   if (current.sourceTreeSha === installed.sourceTreeSha) {
     return { upgraded: false, sourceTreeSha: current.sourceTreeSha };
@@ -605,6 +543,7 @@ export async function upgradeIllustrateRuntime({
   const probeState = path.join(paths.root, `probe-${process.pid}.json`);
   const { child } = spawnRuntime({
     paths,
+    secretRun: settings.secretRun,
     config,
     runtime: candidate,
     port: probePort,
@@ -620,7 +559,7 @@ export async function upgradeIllustrateRuntime({
     sourceTreeSha: candidate.sourceTreeSha,
   });
   await stopRecordedProcess(paths);
-  const started = await ensureIllustrateRunning({ localState });
+  const started = await ensureIllustrateRunning({ settings });
   return {
     upgraded: true,
     sourceTreeSha: candidate.sourceTreeSha,

@@ -1,0 +1,39 @@
+name: Release
+# `v*`のtagをpushすると、型を検査してから、実行に要るfileだけをtarballにしてGitHub Releaseに置く。
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24'
+      - run: npm ci
+      - run: npm run typecheck
+      - name: build
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -eu
+          version=${TAG#v}
+          name="illustrate_${version}"
+          npm ci --omit=dev
+          mkdir -p "build/$name" dist
+          cp -R illustrate src package.json node_modules "build/$name/"
+          tar -C build -czf "dist/$name.tar.gz" "$name"
+          (cd dist && sha256sum *.tar.gz > checksums.txt)
+      - name: GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --title "$TAG" --generate-notes

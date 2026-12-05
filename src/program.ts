@@ -8,15 +8,15 @@ import {
   COMMAND_EXIT,
   createNgrok,
   defaultRunner,
-  inspectGitIdentity,
-  LocalState,
   type Ngrok,
   processIo,
   type Runner,
   UsageError,
   writeJson,
-} from '@sapilio/dev';
+} from './platform.ts';
 import { Command, CommanderError } from 'commander';
+
+import { loadSettings } from './settings.ts';
 
 import {
   configureIllustrate,
@@ -69,13 +69,11 @@ function requireConfirmation(options: Options, operation: string): void {
 }
 
 export function buildProgram(context: IllustrateContext): Command {
-  const localState = () => LocalState.fromEnvironment(context.env);
-  // runtimeはcwdのcheckoutのsource treeから入れる
-  const sourceRoot = () => inspectGitIdentity(context.cwd, context.runner).worktreeRoot;
+  const settings = () => loadSettings(context.env);
   const output = (command: string, result: object) =>
     writeJson(context.io, { command: `illustrate ${command}`, ...result });
 
-  const program = new Command('bin/illustrate')
+  const program = new Command('illustrate')
     .description('共有ドライブのEngineering以下のHTMLを配信するmachine service')
     .showHelpAfterError()
     .exitOverride();
@@ -90,7 +88,7 @@ export function buildProgram(context: IllustrateContext): Command {
       output(
         'configure',
         configureIllustrate({
-          localState: localState(),
+          settings: settings(),
           engineeringRoot: path.resolve(
             context.cwd,
             requireOption(options, 'engineering-root', 'engineeringRoot'),
@@ -101,18 +99,14 @@ export function buildProgram(context: IllustrateContext): Command {
 
   program
     .command('install')
-    .description('runtime-server.tsなどを編集した後、今のsource treeをruntimeとして登録する')
+    .description('この版のruntimeを登録する（常駐serverは切り替えない）')
     .option('--confirm', '実行する', false)
-    .option('--sha <sha>', 'source treeのSHA（省略するとgitから読む）')
     .action((options: Options) => {
       requireConfirmation(options, 'illustrate install');
       output(
         'install',
         installIllustrateRuntime({
-          localState: localState(),
-          sourceRoot: sourceRoot(),
-          sha: options.sha as string | undefined,
-          runner: context.runner,
+          settings: settings(),
         }),
       );
     });
@@ -124,9 +118,9 @@ export function buildProgram(context: IllustrateContext): Command {
     .option('--file <file>', '識別子のdirectoryからの相対path（.html）')
     .option('--external', 'tunnel越しのURLも返す', false)
     .action((options: Options) => {
-      const state = localState();
+      const state = settings();
       const resolved = resolveIllustrateFile({
-        localState: state,
+        settings: state,
         id: requireOption(options, 'id'),
         file: requireOption(options, 'file'),
       });
@@ -147,28 +141,28 @@ export function buildProgram(context: IllustrateContext): Command {
     .option('--confirm', '実行する', false)
     .action(async (options: Options) => {
       requireConfirmation(options, 'illustrate ensure-running');
-      output('ensure-running', await ensureIllustrateRunning({ localState: localState() }));
+      output('ensure-running', await ensureIllustrateRunning({ settings: settings() }));
     });
 
   program
     .command('status')
     .description('serverの状態と設定')
     .action(async () => {
-      output('status', await illustrateStatus(localState()));
+      output('status', await illustrateStatus(settings()));
     });
 
   program
     .command('publish')
     .description('外部公開：Illustrateのtunnelを起こす（動いていれば使い回す）')
     .action(async () => {
-      output('publish', await publishIllustrate({ localState: localState() }, context.ngrok()));
+      output('publish', await publishIllustrate({ settings: settings() }, context.ngrok()));
     });
 
   program
     .command('unpublish')
     .description('外部公開を止める：Illustrateのtunnelを止める（公開していなければ何もしない）')
     .action(async () => {
-      output('unpublish', await unpublishIllustrate({ localState: localState() }, context.ngrok()));
+      output('unpublish', await unpublishIllustrate({ settings: settings() }, context.ngrok()));
     });
 
   program
@@ -177,23 +171,19 @@ export function buildProgram(context: IllustrateContext): Command {
     .option('--confirm', '実行する', false)
     .action(async (options: Options) => {
       requireConfirmation(options, 'illustrate stop-maintenance');
-      output('stop-maintenance', await stopIllustrateMaintenance({ localState: localState() }));
+      output('stop-maintenance', await stopIllustrateMaintenance({ settings: settings() }));
     });
 
   program
     .command('upgrade-maintenance')
     .description('メンテナンス：新しいruntimeを動作確認してから常駐serverを切り替える')
     .option('--confirm', '実行する', false)
-    .option('--sha <sha>', 'source treeのSHA（省略するとgitから読む）')
     .action(async (options: Options) => {
       requireConfirmation(options, 'illustrate upgrade-maintenance');
       output(
         'upgrade-maintenance',
         await upgradeIllustrateRuntime({
-          localState: localState(),
-          sourceRoot: sourceRoot(),
-          sha: options.sha as string | undefined,
-          runner: context.runner,
+          settings: settings(),
         }),
       );
     });

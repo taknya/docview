@@ -1,0 +1,4 @@
+#!/bin/sh
+# Release tarballの入口。Node 22.18以上（型を外して直接動かす）が`node`で呼べること。
+dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
+exec node "$dir/src/cli.ts" "$@"
