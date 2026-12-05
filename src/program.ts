@@ -1,5 +1,5 @@
-// `illustrate`の命令の木。共有フォルダのHTMLを配信するmachine serviceのruntime・起動・外部公開と、
-// URLの解決。testはbuildProgramで木を組み、`IllustrateContext`を差し替えて外部commandとngrokを偽物にする。
+// `docview`の命令の木。共有フォルダのHTMLを配信するmachine serviceのruntime・起動・外部公開と、
+// URLの解決。testはbuildProgramで木を組み、`DocviewContext`を差し替えて外部commandとngrokを偽物にする。
 
 import {
   type CliIo,
@@ -17,22 +17,22 @@ import { Command, CommanderError } from 'commander';
 import { loadSettings } from './settings.ts';
 
 import {
-  ensureIllustrateRunning,
-  illustrateStatus,
-  installIllustrateRuntime,
-  resolveIllustrateFile,
-  stopIllustrateMaintenance,
-  upgradeIllustrateRuntime,
+  ensureDocviewRunning,
+  docviewStatus,
+  installDocviewRuntime,
+  resolveDocviewFile,
+  stopDocviewMaintenance,
+  upgradeDocviewRuntime,
 } from './service.ts';
 import {
-  illustrateExternalUrl,
-  illustrateExternalViewerUrl,
-  publishIllustrate,
-  unpublishIllustrate,
+  docviewExternalUrl,
+  docviewExternalViewerUrl,
+  publishDocview,
+  unpublishDocview,
 } from './tunnel.ts';
 
 /** commandが使う環境。testは、ここを差し替えて外部commandとngrokを偽物にする */
-interface IllustrateContext {
+interface DocviewContext {
   cwd: string;
   env: NodeJS.ProcessEnv;
   runner: Runner;
@@ -40,7 +40,7 @@ interface IllustrateContext {
   ngrok(): Ngrok;
 }
 
-export function createContext(overrides: Partial<IllustrateContext> = {}): IllustrateContext {
+export function createContext(overrides: Partial<DocviewContext> = {}): DocviewContext {
   const runner = overrides.runner ?? defaultRunner;
   return {
     cwd: process.cwd(),
@@ -65,12 +65,12 @@ function requireConfirmation(options: Options, operation: string): void {
   if (options.confirm !== true) throw new UsageError(`${operation} requires --confirm`);
 }
 
-export function buildProgram(context: IllustrateContext): Command {
+export function buildProgram(context: DocviewContext): Command {
   const settings = () => loadSettings(context.env);
   const output = (command: string, result: object) =>
-    writeJson(context.io, { command: `illustrate ${command}`, ...result });
+    writeJson(context.io, { command: `docview ${command}`, ...result });
 
-  const program = new Command('illustrate')
+  const program = new Command('docview')
     .description('共有フォルダ以下のHTMLを配信するmachine service')
     .showHelpAfterError()
     .exitOverride();
@@ -80,10 +80,10 @@ export function buildProgram(context: IllustrateContext): Command {
     .description('この版のruntimeを登録する（常駐serverは切り替えない）')
     .option('--confirm', '実行する', false)
     .action((options: Options) => {
-      requireConfirmation(options, 'illustrate install');
+      requireConfirmation(options, 'docview install');
       output(
         'install',
-        installIllustrateRuntime({
+        installDocviewRuntime({
           settings: settings(),
         }),
       );
@@ -97,7 +97,7 @@ export function buildProgram(context: IllustrateContext): Command {
     .option('--external', 'tunnel越しのURLも返す', false)
     .action((options: Options) => {
       const state = settings();
-      const resolved = resolveIllustrateFile({
+      const resolved = resolveDocviewFile({
         settings: state,
         id: requireOption(options, 'id'),
         file: requireOption(options, 'file'),
@@ -106,8 +106,8 @@ export function buildProgram(context: IllustrateContext): Command {
         ...resolved,
         ...(options.external === true
           ? {
-              externalUrl: illustrateExternalUrl(state, resolved.route),
-              externalViewerUrl: illustrateExternalViewerUrl(state, resolved.viewerHash),
+              externalUrl: docviewExternalUrl(state, resolved.route),
+              externalViewerUrl: docviewExternalViewerUrl(state, resolved.viewerHash),
             }
           : {}),
       });
@@ -118,29 +118,29 @@ export function buildProgram(context: IllustrateContext): Command {
     .description('serverが落ちている時だけ起動する')
     .option('--confirm', '実行する', false)
     .action(async (options: Options) => {
-      requireConfirmation(options, 'illustrate ensure-running');
-      output('ensure-running', await ensureIllustrateRunning({ settings: settings() }));
+      requireConfirmation(options, 'docview ensure-running');
+      output('ensure-running', await ensureDocviewRunning({ settings: settings() }));
     });
 
   program
     .command('status')
     .description('serverの状態と設定')
     .action(async () => {
-      output('status', await illustrateStatus(settings()));
+      output('status', await docviewStatus(settings()));
     });
 
   program
     .command('publish')
-    .description('外部公開：Illustrateのtunnelを起こす（動いていれば使い回す）')
+    .description('外部公開：Docviewのtunnelを起こす（動いていれば使い回す）')
     .action(async () => {
-      output('publish', await publishIllustrate({ settings: settings() }, context.ngrok()));
+      output('publish', await publishDocview({ settings: settings() }, context.ngrok()));
     });
 
   program
     .command('unpublish')
-    .description('外部公開を止める：Illustrateのtunnelを止める（公開していなければ何もしない）')
+    .description('外部公開を止める：Docviewのtunnelを止める（公開していなければ何もしない）')
     .action(async () => {
-      output('unpublish', await unpublishIllustrate({ settings: settings() }, context.ngrok()));
+      output('unpublish', await unpublishDocview({ settings: settings() }, context.ngrok()));
     });
 
   program
@@ -148,8 +148,8 @@ export function buildProgram(context: IllustrateContext): Command {
     .description('メンテナンス：記録したserverを止める')
     .option('--confirm', '実行する', false)
     .action(async (options: Options) => {
-      requireConfirmation(options, 'illustrate stop-maintenance');
-      output('stop-maintenance', await stopIllustrateMaintenance({ settings: settings() }));
+      requireConfirmation(options, 'docview stop-maintenance');
+      output('stop-maintenance', await stopDocviewMaintenance({ settings: settings() }));
     });
 
   program
@@ -157,10 +157,10 @@ export function buildProgram(context: IllustrateContext): Command {
     .description('メンテナンス：新しいruntimeを動作確認してから常駐serverを切り替える')
     .option('--confirm', '実行する', false)
     .action(async (options: Options) => {
-      requireConfirmation(options, 'illustrate upgrade-maintenance');
+      requireConfirmation(options, 'docview upgrade-maintenance');
       output(
         'upgrade-maintenance',
-        await upgradeIllustrateRuntime({
+        await upgradeDocviewRuntime({
           settings: settings(),
         }),
       );
@@ -171,7 +171,7 @@ export function buildProgram(context: IllustrateContext): Command {
 
 export async function runCli(
   argv: readonly string[],
-  context: IllustrateContext = createContext(),
+  context: DocviewContext = createContext(),
 ): Promise<number> {
   try {
     await buildProgram(context).parseAsync([...argv], { from: 'user' });

@@ -1,21 +1,21 @@
-# illustrate
+# docview
 
-共有フォルダのHTMLをlocalで配信するviewerと、そのCLI（`illustrate`）。Macに1つ入れ、どのrepoからでも呼ぶ。
+共有フォルダのHTMLをlocalで配信するviewerと、そのCLI（`docview`）。Macに1つ入れ、どのrepoからでも呼ぶ。
 
 ## 入れ方
 
-mise の global に、node（22.18以上。ここでは24）と illustrate を入れる。
+mise の global に、node（22.18以上。ここでは24）と docview を入れる。
 
 ```sh
 mise use -g node@24
-mise use -g github:taknya/illustrate@0.2.0
+mise use -g github:taknya/docview@0.3.0
 ```
 
-どのdirectoryでも `illustrate status` が動けばよい。
+どのdirectoryでも `docview status` が動けばよい。
 
 ## 設定
 
-`~/.config/illustrate/config.json` の1つだけ。例（値は架空）：
+`~/.config/docview/config.json` の1つだけ。例（値は架空）：
 
 ```json
 {
@@ -35,8 +35,17 @@ mise use -g github:taknya/illustrate@0.2.0
 ## 版の上げ方
 
 ```sh
-mise use -g github:taknya/illustrate@新しい版
-illustrate upgrade-maintenance --confirm
+mise use -g github:taknya/docview@新しい版
+docview upgrade-maintenance --confirm
 ```
 
 新しいruntimeを動作確認してから、常駐serverを切り替える。切り替えたら `http://localhost:41783/` が開くことを確かめる。
+
+## illustrate からの移行（0.3.0）
+
+0.2.0までの名前は `illustrate`。0.3.0で `docview` に変わった。設定の場所・状態の置き場・serviceIdも変わるので、次の順で切り替える。
+
+1. 旧版の常駐serverを止める：`illustrate stop-maintenance --confirm`（tunnelを使っていれば先に `illustrate unpublish`）。
+2. `~/.config/illustrate/` を `~/.config/docview/` へ移す。`stateDir` を設定に書いていれば、その場所はそのまま使える（置き場の名前は変わらない）。
+3. mise の global を `github:taknya/docview` に替え、`github:taknya/illustrate` を消す。
+4. `docview install --confirm`、`docview ensure-running --confirm`。tunnelを使っていれば `docview publish`。

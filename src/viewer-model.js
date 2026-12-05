@@ -1,4 +1,4 @@
-// Illustrateのビューアの、画面に依らない部分（並び・絞り込み・route・新着の判定）。
+// Docviewのビューアの、画面に依らない部分（並び・絞り込み・route・新着の判定）。
 // ブラウザがそのまま読む（`/__viewer/model.js`）ので、標準のJavaScriptだけで書く。型は`viewer-model.d.ts`。
 
 /** @typedef {{ id: string, file: string, mtime: number, title?: string }} Entry */

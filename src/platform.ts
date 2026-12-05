@@ -1,4 +1,4 @@
-// illustrateが単独で動くための小さな部品（JSON file・lock・process識別・command実行・ngrok・CLIの出力）。
+// docviewが単独で動くための小さな部品（JSON file・lock・process識別・command実行・ngrok・CLIの出力）。
 // 小さな共通部品のまとまり。
 
 import { spawn, spawnSync } from 'node:child_process';
@@ -20,7 +20,7 @@ export const COMMAND_EXIT = Object.freeze({ completed: 0, incomplete: 1, usage: 
 export class UsageError extends Error {}
 
 
-// JSON fileの読み書きと、directoryを使ったlock。machine service（tunnel・illustrate）の
+// JSON fileの読み書きと、directoryを使ったlock。machine service（tunnel・docview）の
 // 台帳と設定が使う。枠のunitは記録を持たないので使わない。
 
 
@@ -163,7 +163,7 @@ export async function withDirectoryLock<T>(
   throw new Error(`could not acquire lock: ${lockPath}`);
 }
 
-// processのidentity（pid・開始時刻・commandの指紋）。machine service（illustrate）が、
+// processのidentity（pid・開始時刻・commandの指紋）。machine service（docview）が、
 // 記録したprocessが今も同じものかを確かめるのに使う。枠のunitはprocess-composeに任せるので使わない。
 
 
@@ -506,7 +506,7 @@ export async function launchNgrok(
     const pid = ngrok.spawn({
       domain,
       upstream,
-      metadata: { service: 'illustrate.tunnel', role, nonce },
+      metadata: { service: 'docview.tunnel', role, nonce },
       logFile,
       trafficPolicyFile: trafficPolicy?.file ?? null,
     });

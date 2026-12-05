@@ -1,5 +1,5 @@
-// Illustrate：共有フォルダ以下のHTMLと、設定の置き場（`/data/<置き場>/…`）の音声・動画・画像を配信する、machineに1つの常駐service。
-// 設定（人の値）は`~/.config/illustrate/config.json`、runtime・processの記録は設定の`stateDir`に置く。
+// Docview：共有フォルダ以下のHTMLと、設定の置き場（`/data/<置き場>/…`）の音声・動画・画像を配信する、machineに1つの常駐service。
+// 設定（人の値）は`~/.config/docview/config.json`、runtime・processの記録は設定の`stateDir`に置く。
 // 外部公開のtunnel（ngrok）の設定は、設定の`tunnel`に持つ。
 
 import { type ChildProcess, spawn } from 'node:child_process';
@@ -38,10 +38,10 @@ import {
 import { assertRequired, type Settings } from './settings.ts';
 import { hashFor } from './viewer-model.js';
 
-const ILLUSTRATE_ID = 'illustrate';
-const ILLUSTRATE_HEALTH_SCHEMA = 3;
-const ILLUSTRATE_CONFIG_SCHEMA = 3;
-const DEFAULT_ILLUSTRATE_PORT = 41783;
+const DOCVIEW_ID = 'docview';
+const DOCVIEW_HEALTH_SCHEMA = 3;
+const DOCVIEW_CONFIG_SCHEMA = 3;
+const DEFAULT_DOCVIEW_PORT = 41783;
 
 const SOURCE_DIRECTORY = path.dirname(fileURLToPath(import.meta.url));
 /** runtime directoryへcopyするfile。互いだけをimportし、単独の`node runtime-server.ts`で動く。viewer.html・viewer-model.jsはブラウザへ返す */
@@ -56,7 +56,7 @@ const RUNTIME_FILES = [
   'viewer-model.js',
 ];
 
-interface IllustratePaths {
+interface DocviewPaths {
   root: string;
   config: string;
   runtime: string;
@@ -73,7 +73,7 @@ interface IllustratePaths {
   dataRoots: DataRoots;
 }
 
-export interface IllustrateConfig {
+export interface DocviewConfig {
   schemaVersion: number;
   serviceId: string;
   host: string;
@@ -89,7 +89,7 @@ export interface IllustrateConfig {
   tunnel?: { domain: string; trafficPolicy: unknown };
 }
 
-interface IllustrateHealth {
+interface DocviewHealth {
   schemaVersion?: number;
   serviceId?: string;
   sourceTreeSha?: string;
@@ -114,7 +114,7 @@ interface ProcessState {
   port: number;
 }
 
-export function illustratePaths(settings: Settings): IllustratePaths {
+export function docviewPaths(settings: Settings): DocviewPaths {
   const root = settings.stateDir;
   return {
     root,
@@ -135,26 +135,26 @@ export function illustratePaths(settings: Settings): IllustratePaths {
 /** 公開root（共有フォルダ）。識別子ごとのdirectoryは、設定のnamespacesの置き場の下に置く */
 function validateEngineeringRoot(engineeringRoot: string | undefined): string {
   if (!engineeringRoot || !path.isAbsolute(engineeringRoot)) {
-    throw new Error('Illustrate engineering root must be an absolute path');
+    throw new Error('Docview engineering root must be an absolute path');
   }
   const requested = path.resolve(engineeringRoot);
   const resolved = realpathSync(requested);
   if (requested !== resolved || !lstatSync(resolved).isDirectory()) {
-    throw new Error('Illustrate engineering root must be a real directory, not a symlink');
+    throw new Error('Docview engineering root must be a real directory, not a symlink');
   }
   return resolved;
 }
 
-export function loadIllustrateConfig(settings: Settings): IllustrateConfig {
+export function loadDocviewConfig(settings: Settings): DocviewConfig {
   assertRequired(settings);
   if (!Number.isSafeInteger(settings.port) || settings.port < 1024 || settings.port > 65535) {
-    throw new Error(`Illustrate port is invalid: ${settings.port} (${settings.configFile})`);
+    throw new Error(`Docview port is invalid: ${settings.port} (${settings.configFile})`);
   }
   const namespaces = settings.namespaces as Namespace[];
   setNamespaces(namespaces);
   return {
-    schemaVersion: ILLUSTRATE_CONFIG_SCHEMA,
-    serviceId: ILLUSTRATE_ID,
+    schemaVersion: DOCVIEW_CONFIG_SCHEMA,
+    serviceId: DOCVIEW_ID,
     host: '127.0.0.1',
     urlHost: 'localhost',
     port: settings.port,
@@ -166,7 +166,7 @@ export function loadIllustrateConfig(settings: Settings): IllustrateConfig {
   };
 }
 
-interface ResolvedIllustrateFile {
+interface ResolvedDocviewFile {
   id: string;
   file: string;
   absolutePath: string;
@@ -180,7 +180,7 @@ interface ResolvedIllustrateFile {
 }
 
 /** `id`は識別子（設定のnamespacesの接頭辞＋番号。例：`ABC-12`） */
-export function resolveIllustrateFile({
+export function resolveDocviewFile({
   settings,
   id,
   file,
@@ -188,8 +188,8 @@ export function resolveIllustrateFile({
   settings: Settings;
   id: string;
   file: string;
-}): ResolvedIllustrateFile {
-  const config = loadIllustrateConfig(settings);
+}): ResolvedDocviewFile {
+  const config = loadDocviewConfig(settings);
   const resolved = resolveServedFile({
     engineeringRoot: config.engineeringRoot,
     id,
@@ -224,7 +224,7 @@ function sourceTreeSha(): string {
 function registeredRuntimeFiles(runtimeDirectory: string): string[] {
   const manifest = readJsonFile<{ files?: unknown }>(
     path.join(runtimeDirectory, 'manifest.json'),
-    'Illustrate runtime manifest',
+    'Docview runtime manifest',
   );
   const files = manifest?.files;
   if (
@@ -240,7 +240,7 @@ function verifyRuntimeBundle(runtimeDirectory: string, files: string[]): boolean
   for (const name of files) {
     const candidate = path.join(runtimeDirectory, name);
     if (!existsSync(candidate) || !statSync(candidate).isFile()) {
-      throw new Error(`Illustrate runtime bundle is incomplete: ${candidate}`);
+      throw new Error(`Docview runtime bundle is incomplete: ${candidate}`);
     }
   }
   return true;
@@ -250,13 +250,13 @@ interface InstallRuntimeRequest {
   settings: Settings;
 }
 
-export function installIllustrateRuntime({ settings }: InstallRuntimeRequest): {
+export function installDocviewRuntime({ settings }: InstallRuntimeRequest): {
   sourceTreeSha: string;
   runtimeDirectory: string;
   activated: boolean;
 } {
-  const paths = illustratePaths(settings);
-  loadIllustrateConfig(settings);
+  const paths = docviewPaths(settings);
+  loadDocviewConfig(settings);
   const sourceSha = sourceTreeSha();
   if (!/^[a-f0-9]{40,64}$/.test(sourceSha)) throw new Error('source tree SHA is invalid');
   const destination = path.join(paths.runtime, sourceSha);
@@ -273,7 +273,7 @@ export function installIllustrateRuntime({ settings }: InstallRuntimeRequest): {
       }
       writeJsonAtomic(path.join(temporary, 'manifest.json'), {
         schemaVersion: 1,
-        serviceId: ILLUSTRATE_ID,
+        serviceId: DOCVIEW_ID,
         sourceTreeSha: sourceSha,
         installedAt: new Date().toISOString(),
         files: RUNTIME_FILES,
@@ -298,16 +298,16 @@ export function installIllustrateRuntime({ settings }: InstallRuntimeRequest): {
 }
 
 async function fetchHealth(
-  config: IllustrateConfig,
+  config: DocviewConfig,
   port: number = config.port,
-): Promise<IllustrateHealth | null> {
+): Promise<DocviewHealth | null> {
   try {
     const response = await fetch(`http://${config.urlHost}:${port}${config.healthPath}`, {
       signal: AbortSignal.timeout(500),
     });
     if (!response.ok) return { foreignHttpService: true, responseStatus: response.status };
     try {
-      return (await response.json()) as IllustrateHealth;
+      return (await response.json()) as DocviewHealth;
     } catch {
       return { foreignHttpService: true, responseStatus: response.status };
     }
@@ -317,14 +317,14 @@ async function fetchHealth(
 }
 
 function validHealth(
-  health: IllustrateHealth | null,
-  config: IllustrateConfig,
+  health: DocviewHealth | null,
+  config: DocviewConfig,
   sourceTreeSha: string,
   port: number = config.port,
 ): boolean {
   return (
-    health?.schemaVersion === ILLUSTRATE_HEALTH_SCHEMA &&
-    health.serviceId === ILLUSTRATE_ID &&
+    health?.schemaVersion === DOCVIEW_HEALTH_SCHEMA &&
+    health.serviceId === DOCVIEW_ID &&
     health.port === port &&
     health.engineeringRoot === config.engineeringRoot &&
     health.sourceTreeSha === sourceTreeSha
@@ -332,19 +332,19 @@ function validHealth(
 }
 
 function activeRuntime(
-  paths: IllustratePaths,
+  paths: DocviewPaths,
   { verify = true }: { verify?: boolean } = {},
 ): ActiveRuntime {
   const active = readJsonFile<{
     schemaVersion?: number;
     sourceTreeSha?: string;
-  }>(paths.activeRuntime, 'Illustrate active runtime');
+  }>(paths.activeRuntime, 'Docview active runtime');
   if (
     active?.schemaVersion !== 1 ||
     typeof active.sourceTreeSha !== 'string' ||
     !/^[a-f0-9]{40,64}$/.test(active.sourceTreeSha)
   ) {
-    throw new Error('Illustrate runtime is not installed');
+    throw new Error('Docview runtime is not installed');
   }
   const runtimeDirectory = path.join(paths.runtime, active.sourceTreeSha);
   if (verify) verifyRuntimeBundle(runtimeDirectory, registeredRuntimeFiles(runtimeDirectory));
@@ -356,11 +356,11 @@ function activeRuntime(
 }
 
 async function waitForHealth(
-  config: IllustrateConfig,
+  config: DocviewConfig,
   sourceTreeSha: string,
   port: number = config.port,
   attempts = 80,
-): Promise<IllustrateHealth | null> {
+): Promise<DocviewHealth | null> {
   for (let attempt = 0; attempt < attempts; attempt += 1) {
     const health = await fetchHealth(config, port);
     if (validHealth(health, config, sourceTreeSha, port)) return health;
@@ -378,9 +378,9 @@ function spawnRuntime({
   stateFile = paths.process,
   detached = true,
 }: {
-  paths: IllustratePaths;
+  paths: DocviewPaths;
   secretRun: string;
-  config: IllustrateConfig;
+  config: DocviewConfig;
   runtime: { sourceTreeSha: string; runtimeDirectory: string };
   port?: number;
   stateFile?: string;
@@ -394,14 +394,14 @@ function spawnRuntime({
       detached,
       env: {
         ...process.env,
-        ILLUSTRATE_CONFIG: JSON.stringify({
+        DOCVIEW_CONFIG: JSON.stringify({
           ...config,
           tunnel: undefined,
           port,
           dataRoots: paths.dataRoots,
         }),
-        ILLUSTRATE_SOURCE_TREE_SHA: runtime.sourceTreeSha,
-        ILLUSTRATE_SECRET_RUN: secretRun,
+        DOCVIEW_SOURCE_TREE_SHA: runtime.sourceTreeSha,
+        DOCVIEW_SECRET_RUN: secretRun,
       },
       stdio: ['ignore', output, output],
     },
@@ -418,22 +418,22 @@ function spawnRuntime({
   return { child, identity };
 }
 
-interface IllustrateStatus {
+interface DocviewStatus {
   running: boolean;
   reusable: boolean;
-  health: IllustrateHealth | null;
+  health: DocviewHealth | null;
   configuredSourceTreeSha: string;
   processState: ProcessState | null;
   engineeringRoot: string;
   url: string;
 }
 
-export async function illustrateStatus(settings: Settings): Promise<IllustrateStatus> {
-  const paths = illustratePaths(settings);
-  const config = loadIllustrateConfig(settings);
+export async function docviewStatus(settings: Settings): Promise<DocviewStatus> {
+  const paths = docviewPaths(settings);
+  const config = loadDocviewConfig(settings);
   const runtime = activeRuntime(paths);
   const health = await fetchHealth(config);
-  const state = readJsonFile<ProcessState>(paths.process, 'Illustrate process state');
+  const state = readJsonFile<ProcessState>(paths.process, 'Docview process state');
   return {
     running: validHealth(health, config, runtime.sourceTreeSha),
     reusable: validHealth(health, config, runtime.sourceTreeSha),
@@ -445,13 +445,13 @@ export async function illustrateStatus(settings: Settings): Promise<IllustrateSt
   };
 }
 
-export async function ensureIllustrateRunning({
+export async function ensureDocviewRunning({
   settings,
 }: {
   settings: Settings;
-}): Promise<{ reused: boolean; health: IllustrateHealth | null }> {
-  const paths = illustratePaths(settings);
-  const config = loadIllustrateConfig(settings);
+}): Promise<{ reused: boolean; health: DocviewHealth | null }> {
+  const paths = docviewPaths(settings);
+  const config = loadDocviewConfig(settings);
   const runtime = activeRuntime(paths);
   const existing = await fetchHealth(config);
   if (validHealth(existing, config, runtime.sourceTreeSha)) {
@@ -471,7 +471,7 @@ export async function ensureIllustrateRunning({
     const health = await waitForHealth(config, runtime.sourceTreeSha);
     if (!health) {
       child.kill('SIGTERM');
-      throw new Error(`Illustrate failed health check on fixed port ${config.port}`);
+      throw new Error(`Docview failed health check on fixed port ${config.port}`);
     }
     writeJsonAtomic(paths.process, {
       schemaVersion: 1,
@@ -484,9 +484,9 @@ export async function ensureIllustrateRunning({
 }
 
 async function stopRecordedProcess(
-  paths: IllustratePaths,
+  paths: DocviewPaths,
 ): Promise<{ stopped: boolean; reason?: string; pid?: number }> {
-  const state = readJsonFile<ProcessState>(paths.process, 'Illustrate process state');
+  const state = readJsonFile<ProcessState>(paths.process, 'Docview process state');
   if (!state) return { stopped: false, reason: 'not-running' };
   assertProcessIdentity(state.processIdentity);
   process.kill(state.processIdentity.pid, 'SIGTERM');
@@ -494,27 +494,27 @@ async function stopRecordedProcess(
     if (!inspectProcess(state.processIdentity.pid).alive) break;
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
-  if (inspectProcess(state.processIdentity.pid).alive) throw new Error('Illustrate did not stop');
+  if (inspectProcess(state.processIdentity.pid).alive) throw new Error('Docview did not stop');
   rmSync(paths.process, { force: true });
   return { stopped: true, pid: state.processIdentity.pid };
 }
 
-export async function stopIllustrateMaintenance({
+export async function stopDocviewMaintenance({
   settings,
 }: {
   settings: Settings;
 }): Promise<{ stopped: boolean; reason?: string; pid?: number }> {
-  return stopRecordedProcess(illustratePaths(settings));
+  return stopRecordedProcess(docviewPaths(settings));
 }
 
-export async function upgradeIllustrateRuntime({ settings }: InstallRuntimeRequest): Promise<{
+export async function upgradeDocviewRuntime({ settings }: InstallRuntimeRequest): Promise<{
   upgraded: boolean;
   sourceTreeSha: string;
-  health?: IllustrateHealth | null;
+  health?: DocviewHealth | null;
 }> {
-  const paths = illustratePaths(settings);
-  const installed = installIllustrateRuntime({ settings });
-  const config = loadIllustrateConfig(settings);
+  const paths = docviewPaths(settings);
+  const installed = installDocviewRuntime({ settings });
+  const config = loadDocviewConfig(settings);
   const current = activeRuntime(paths, { verify: false });
   if (current.sourceTreeSha === installed.sourceTreeSha) {
     return { upgraded: false, sourceTreeSha: current.sourceTreeSha };
@@ -537,13 +537,13 @@ export async function upgradeIllustrateRuntime({ settings }: InstallRuntimeReque
   const health = await waitForHealth(config, candidate.sourceTreeSha, probePort);
   child.kill('SIGTERM');
   rmSync(probeState, { force: true });
-  if (!health) throw new Error('candidate Illustrate runtime failed preflight health check');
+  if (!health) throw new Error('candidate Docview runtime failed preflight health check');
   writeJsonAtomic(paths.activeRuntime, {
     schemaVersion: 1,
     sourceTreeSha: candidate.sourceTreeSha,
   });
   await stopRecordedProcess(paths);
-  const started = await ensureIllustrateRunning({ settings });
+  const started = await ensureDocviewRunning({ settings });
   return {
     upgraded: true,
     sourceTreeSha: candidate.sourceTreeSha,

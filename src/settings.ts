@@ -1,4 +1,4 @@
-// 設定。`~/.config/illustrate/config.json`（人が置く値）から読む。この道具は特定のproductの値を持たない。
+// 設定。`~/.config/docview/config.json`（人が置く値）から読む。この道具は特定のproductの値を持たない。
 // 必須のkeyが無いときは、足りないkeyの名前を挙げて止まる。keyの一覧と例は`AGENTS.md`。
 
 import { homedir } from 'node:os';
@@ -18,7 +18,7 @@ interface SettingsFile {
   /** issueのタイトルをLinearから引くときのteam key。無ければタイトルは出ず、番号だけで動く */
   linearTeam?: string;
   port?: number;
-  /** runtimeとprocessの記録の置き場。既定は`$XDG_STATE_HOME/illustrate`（無ければ`~/.local/state/illustrate`） */
+  /** runtimeとprocessの記録の置き場。既定は`$XDG_STATE_HOME/docview`（無ければ`~/.local/state/docview`） */
   stateDir?: string;
   /** `/data/<置き場>/…`で配る、元の置き場の入口（symlinkでよい）。置き場の名前 → 絶対path */
   dataRoots?: DataRoots;
@@ -44,13 +44,13 @@ export const REQUIRED_KEYS = ['engineeringRoot', 'namespaces'] as const;
 
 export function configFilePath(env: NodeJS.ProcessEnv = process.env): string {
   const home = env.HOME || homedir();
-  return path.join(env.XDG_CONFIG_HOME || path.join(home, '.config'), 'illustrate', 'config.json');
+  return path.join(env.XDG_CONFIG_HOME || path.join(home, '.config'), 'docview', 'config.json');
 }
 
 export function loadSettings(env: NodeJS.ProcessEnv = process.env): Settings {
   const home = env.HOME || homedir();
   const configFile = configFilePath(env);
-  const file = readJsonFile<SettingsFile>(configFile, 'illustrate config') ?? {};
+  const file = readJsonFile<SettingsFile>(configFile, 'docview config') ?? {};
   return {
     configFile,
     engineeringRoot: file.engineeringRoot,
@@ -59,7 +59,7 @@ export function loadSettings(env: NodeJS.ProcessEnv = process.env): Settings {
     port: file.port ?? DEFAULT_PORT,
     stateDir:
       file.stateDir ??
-      path.join(env.XDG_STATE_HOME || path.join(home, '.local', 'state'), 'illustrate'),
+      path.join(env.XDG_STATE_HOME || path.join(home, '.local', 'state'), 'docview'),
     dataRoots: file.dataRoots ?? {},
     secretRun: file.secretRun ?? '',
     tunnel: file.tunnel,

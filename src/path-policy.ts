@@ -1,4 +1,4 @@
-// Illustrateが配信してよいfileの決まり。runtime directoryへcopyされ、runtime-server.tsから
+// Docviewが配信してよいfileの決まり。runtime directoryへcopyされ、runtime-server.tsから
 // 単独で読まれるので、このfileはnodeの標準module以外をimportしない。
 
 import { lstatSync, realpathSync } from 'node:fs';
@@ -32,7 +32,7 @@ export function setNamespaces(list: readonly Namespace[]): void {
         !/^[^/\\.][^/\\]*$/.test(namespace.directory) ||
         (namespace.kind !== 'issue' && namespace.kind !== 'project')
       ) {
-        throw new Error(`Illustrate namespace is invalid: ${JSON.stringify(namespace)}`);
+        throw new Error(`Docview namespace is invalid: ${JSON.stringify(namespace)}`);
       }
       return Object.freeze({
         ...namespace,
@@ -44,13 +44,13 @@ export function setNamespaces(list: readonly Namespace[]): void {
 
 /** 設定された識別子の種類。`setNamespaces`の前は例外 */
 export function servedNamespaces(): readonly CompiledNamespace[] {
-  if (!namespaces) throw new Error('Illustrate namespaces are not configured');
+  if (!namespaces) throw new Error('Docview namespaces are not configured');
   return namespaces;
 }
 
 function namespaceDirectory(id: string): string {
   const namespace = servedNamespaces().find(({ pattern }) => pattern.test(id ?? ''));
-  if (!namespace) throw new Error(`invalid Illustrate id: ${id}`);
+  if (!namespace) throw new Error(`invalid Docview id: ${id}`);
   return namespace.directory;
 }
 
@@ -112,15 +112,15 @@ function pathSegments(relativeFile: string): string[] {
     relativeFile.includes('\\') ||
     path.posix.isAbsolute(relativeFile)
   ) {
-    throw new Error('Illustrate file must be a relative path');
+    throw new Error('Docview file must be a relative path');
   }
   const normalized = path.posix.normalize(relativeFile);
   if (normalized !== relativeFile || normalized === '.' || normalized.startsWith('../')) {
-    throw new Error('Illustrate file path must not traverse directories');
+    throw new Error('Docview file path must not traverse directories');
   }
   const segments = normalized.split('/');
   if (!segments.every(isServableName)) {
-    throw new Error('Illustrate file path contains a hidden or sensitive name');
+    throw new Error('Docview file path contains a hidden or sensitive name');
   }
   return segments;
 }
@@ -133,7 +133,7 @@ function assertInside(parent: string, child: string): void {
     relative.startsWith(`..${path.sep}`) ||
     path.isAbsolute(relative)
   ) {
-    throw new Error('Illustrate file is outside the id directory');
+    throw new Error('Docview file is outside the id directory');
   }
 }
 
@@ -158,29 +158,29 @@ export function resolveServedFile({
   const segments = pathSegments(relativeFile);
   const extension = path.extname(segments.at(-1) ?? '').toLowerCase();
   if (htmlOnly && !isHtmlExtension(extension)) {
-    throw new Error('Illustrate entry file must be HTML');
+    throw new Error('Docview entry file must be HTML');
   }
   if (!SERVED_EXTENSIONS.has(extension)) {
-    throw new Error(`Illustrate does not serve ${extension || 'extensionless'} files`);
+    throw new Error(`Docview does not serve ${extension || 'extensionless'} files`);
   }
 
   const root = realpathSync(path.resolve(engineeringRoot));
   const idDirectory = path.join(root, directory, id);
   const idStats = lstatSync(idDirectory);
   if (idStats.isSymbolicLink() || !idStats.isDirectory()) {
-    throw new Error(`Illustrate directory is invalid: ${directory}/${id}`);
+    throw new Error(`Docview directory is invalid: ${directory}/${id}`);
   }
 
   let current = idDirectory;
   for (const [index, segment] of segments.entries()) {
     current = path.join(current, segment);
     const stats = lstatSync(current);
-    if (stats.isSymbolicLink()) throw new Error('Illustrate does not serve symlinks');
+    if (stats.isSymbolicLink()) throw new Error('Docview does not serve symlinks');
     if (index < segments.length - 1 && !stats.isDirectory()) {
-      throw new Error('Illustrate path contains a non-directory segment');
+      throw new Error('Docview path contains a non-directory segment');
     }
     if (index === segments.length - 1 && !stats.isFile()) {
-      throw new Error('Illustrate target is not a file');
+      throw new Error('Docview target is not a file');
     }
   }
 
@@ -265,15 +265,15 @@ export function resolveDataFile({
 }): ServedFile {
   const entrance = Object.hasOwn(dataRoots, mount) ? dataRoots[mount] : undefined;
   if (!entrance || !path.isAbsolute(entrance)) {
-    throw new Error(`Illustrate data mount is not configured: ${mount}`);
+    throw new Error(`Docview data mount is not configured: ${mount}`);
   }
   const segments = pathSegments(relativeFile);
   const extension = path.extname(segments.at(-1) ?? '').toLowerCase();
   if (!DATA_EXTENSIONS.has(extension)) {
-    throw new Error(`Illustrate does not serve ${extension || 'extensionless'} data files`);
+    throw new Error(`Docview does not serve ${extension || 'extensionless'} data files`);
   }
   const root = realpathSync(entrance);
-  if (!lstatSync(root).isDirectory()) throw new Error('Illustrate data mount is not a directory');
+  if (!lstatSync(root).isDirectory()) throw new Error('Docview data mount is not a directory');
   const absolutePath = realpathSync(path.join(root, ...segments));
   assertInside(root, absolutePath);
   // 置き場の中の別名へのsymlinkでも、その先が配ってよい名前でなければ配らない
@@ -282,9 +282,9 @@ export function resolveDataFile({
     !target.every(isServableName) ||
     !DATA_EXTENSIONS.has(path.extname(absolutePath).toLowerCase())
   ) {
-    throw new Error('Illustrate data target is not servable');
+    throw new Error('Docview data target is not servable');
   }
-  if (!lstatSync(absolutePath).isFile()) throw new Error('Illustrate target is not a file');
+  if (!lstatSync(absolutePath).isFile()) throw new Error('Docview target is not a file');
   return { absolutePath, relativeFile: segments.join('/'), extension };
 }
 

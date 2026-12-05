@@ -1,10 +1,10 @@
-# illustrate
+# docview
 
-人間に見せる材料（共有フォルダのHTML）をlocalで配信するviewerと、そのCLI（`illustrate`）。どのproductからも使う汎用の道具で、特定のproductの値は持たない。値はすべて設定にある。
+人間に見せる材料（共有フォルダのHTML）をlocalで配信するviewerと、そのCLI（`docview`）。どのproductからも使う汎用の道具で、特定のproductの値は持たない。値はすべて設定にある。
 
 ## 設定
 
-`~/.config/illustrate/config.json`（`$XDG_CONFIG_HOME`があればその下）の1つだけ。必須のkeyが無いと、足りないkeyの名前を挙げて止まる。
+`~/.config/docview/config.json`（`$XDG_CONFIG_HOME`があればその下）の1つだけ。必須のkeyが無いと、足りないkeyの名前を挙げて止まる。
 
 | key | 必須 | 意味 |
 | --- | --- | --- |
@@ -12,7 +12,7 @@
 | `namespaces` | 必須 | 識別子の種類の配列。`prefix`（例：`ABC-`。`<prefix><番号>`が識別子）・`directory`（根の中の置き場）・`kind`（`issue`か`project`） |
 | `linearTeam` | | issueのタイトルをLinearから引くときのteam key。無ければ番号だけで動く |
 | `port` | | 既定41783 |
-| `stateDir` | | runtimeとprocessの記録。既定`~/.local/state/illustrate` |
+| `stateDir` | | runtimeとprocessの記録。既定`~/.local/state/docview` |
 | `dataRoots` | | `/data/<置き場>/…`で配る置き場の入口。名前 → 絶対path |
 | `secretRun` | | Linearのkeyを環境に入れてcommandを動かす実行file（`<secretRun> -- <command>`の形）。無ければ`LINEAR_API_KEY`だけを使う |
 | `tunnel` | | 外部公開（ngrok）。`domain`と`trafficPolicy`（Googleログインの許可リストが要る） |
@@ -34,5 +34,5 @@
 ## 開発
 
 - 検査は`npm install`の後に`npm run typecheck`。
-- 配るのは`v*`のtagで、GitHub ActionsがReleaseを作る（`illustrate_<版>.tar.gz`）。使う側は`mise.toml`の`"github:taknya/illustrate"`で版を固定する。
+- 配るのは`v*`のtagで、GitHub ActionsがReleaseを作る（`docview_<版>.tar.gz`）。使う側は`mise.toml`の`"github:taknya/docview"`で版を固定する。
 - `src/runtime-server.ts`・`path-policy.ts`・`index-scan.ts`・`scan-service.ts`・`scan-worker.ts`・`issue-titles.ts`は、常駐serverとして単独で動くので、node標準module以外をimportしない（`service.ts`の`RUNTIME_FILES`）。

@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Illustrate</title>
+<title>Docview</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%2032%2032%22%3E%3Cstyle%3E.b%7Bfill:%232b5fa8%7D.l%7Bfill:%23fff%7D%40media(prefers-color-scheme:dark)%7B.b%7Bfill:%237fa8e6%7D.l%7Bfill:%23161614%7D%7D%3C/style%3E%3Crect%20class=%22b%22%20width=%2232%22%20height=%2232%22%20rx=%227%22/%3E%3Crect%20class=%22l%22%20x=%225%22%20y=%226%22%20width=%226%22%20height=%2220%22%20rx=%221.5%22%20opacity=%22.55%22/%3E%3Crect%20class=%22l%22%20x=%2214%22%20y=%226%22%20width=%2213%22%20height=%2220%22%20rx=%221.5%22/%3E%3C/svg%3E">
 <style>
 :root{--bg:#fafaf7;--fg:#1d1d1b;--mute:#6b6a64;--line:#d9d7cf;--card:#fff;--go:#2b7a4b;--wait:#b7791f;--accent:#2b5fa8;--gobg:#e3f1e8;--waitbg:#f7ecd5;--onaccent:#fff}
@@ -83,7 +83,7 @@ import { configureIds, detectArrival, entryKey, formatAgo, formatTime, groupEntr
 configureIds(await (await fetch('/__viewer/ids.json')).json());
 
 const $ = (id) => document.getElementById(id);
-const STORAGE_KEY = 'illustrate.viewer';
+const STORAGE_KEY = 'docview.viewer';
 const POLL_MS = 5000;
 
 // 開閉・並び・サイドバーの幅・開いたファイルの記録だけをブラウザに覚えさせる。保存できなくても動く
@@ -235,7 +235,7 @@ function select(entry, { reload = false } = {}) {
   $('path').textContent = entryKey(entry);
   $('open').href = url;
   $('open').hidden = false;
-  document.title = `${entry.title ?? entry.file} · Illustrate`;
+  document.title = `${entry.title ?? entry.file} · Docview`;
   seenMtime = Math.max(seenMtime, entry.mtime);
   markSeen(entry);
   if (arrival && entryKey(arrival) === entryKey(entry)) arrival = null;

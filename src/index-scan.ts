@@ -1,4 +1,4 @@
-// Illustrateの図解の一覧。共有ドライブの置き場（設定のnamespaces）以下のHTMLを、更新が新しい順に返す。
+// Docviewの図解の一覧。共有ドライブの置き場（設定のnamespaces）以下のHTMLを、更新が新しい順に返す。
 // runtime directoryへcopyされ、runtime-server.tsから単独で読まれるので、path-policy.tsと標準moduleだけをimportする。
 
 import { lstatSync, readdirSync, realpathSync } from 'node:fs';

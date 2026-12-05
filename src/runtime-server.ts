@@ -1,4 +1,4 @@
-// Illustrateの常駐server。installでruntime directoryへcopyされ、`node runtime-server.ts`として
+// Docviewの常駐server。installでruntime directoryへcopyされ、`node runtime-server.ts`として
 // 単独で動く。copyされるのは`RUNTIME_FILES`（service.ts）のfileだけなので、ほかのmoduleをimportしない。
 
 import { createReadStream, readFileSync } from 'node:fs';
@@ -32,9 +32,9 @@ interface RuntimeConfig {
 }
 
 const EXTERNAL_MEDIA_PATH = '/__external-media.json';
-const SERVICE_ID = 'illustrate';
-const config = JSON.parse(process.env.ILLUSTRATE_CONFIG ?? '{}') as RuntimeConfig;
-const sourceTreeSha = process.env.ILLUSTRATE_SOURCE_TREE_SHA;
+const SERVICE_ID = 'docview';
+const config = JSON.parse(process.env.DOCVIEW_CONFIG ?? '{}') as RuntimeConfig;
+const sourceTreeSha = process.env.DOCVIEW_SOURCE_TREE_SHA;
 if (
   config.schemaVersion !== 3 ||
   config.serviceId !== SERVICE_ID ||
@@ -42,7 +42,7 @@ if (
   !Array.isArray(config.namespaces) ||
   !sourceTreeSha
 ) {
-  throw new Error('invalid Illustrate runtime configuration');
+  throw new Error('invalid Docview runtime configuration');
 }
 
 setNamespaces(config.namespaces);
@@ -240,7 +240,7 @@ function sendJson(
     'content-type': 'application/json; charset=utf-8',
     'cache-control': 'no-store',
     // 一覧がいつの走査の結果か（epoch ms）
-    'x-illustrate-scanned-at': String(scannedAt),
+    'x-docview-scanned-at': String(scannedAt),
   });
   response.end(request.method === 'HEAD' ? undefined : body);
 }

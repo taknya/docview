@@ -2,7 +2,7 @@
 // 単独で動く（ほかのmoduleをimportしない）。
 //
 // 取れないとき（keyが無い・通信失敗・Linearに無いissue）は、タイトルを返さない。呼び出し側は番号だけで動き続ける。
-// keyは、serverの環境にあればその場で使い、無ければ設定の`secretRun`（`ILLUSTRATE_SECRET_RUN`。keyを環境に入れて子processを動かすcommand）の下で
+// keyは、serverの環境にあればその場で使い、無ければ設定の`secretRun`（`DOCVIEW_SECRET_RUN`。keyを環境に入れて子processを動かすcommand）の下で
 // このfileを子processとして動かして取る（keyはその子processの中にだけある）。
 
 import { execFile } from 'node:child_process';
@@ -114,12 +114,12 @@ export async function fetchLinearTitles(
 
 /** serverの環境から、タイトルの取り方を決める。取れる手段が無ければnull */
 export function linearTitleSource(env: NodeJS.ProcessEnv, team: string): TitleSource | null {
-  const url = env.ILLUSTRATE_LINEAR_API_URL || undefined;
+  const url = env.DOCVIEW_LINEAR_API_URL || undefined;
   if (env.LINEAR_API_KEY) {
     const apiKey = env.LINEAR_API_KEY;
     return (numbers) => fetchLinearTitles(numbers, { apiKey, team, url });
   }
-  const secretRun = env.ILLUSTRATE_SECRET_RUN;
+  const secretRun = env.DOCVIEW_SECRET_RUN;
   if (!secretRun) return null;
   return (numbers) =>
     new Promise((resolve, reject) => {
@@ -129,7 +129,7 @@ export function linearTitleSource(env: NodeJS.ProcessEnv, team: string): TitleSo
         {
           timeout: CHILD_TIMEOUT_MS,
           maxBuffer: 1024 * 1024,
-          env: { ...env, ILLUSTRATE_SECRET_RUN: '', ILLUSTRATE_LINEAR_TEAM: team },
+          env: { ...env, DOCVIEW_SECRET_RUN: '', DOCVIEW_LINEAR_TEAM: team },
         },
         (error, stdout) => {
           if (error) return reject(error);
@@ -148,12 +148,12 @@ export function linearTitleSource(env: NodeJS.ProcessEnv, team: string): TitleSo
 
 // `<secretRun> -- node issue-titles.ts fetch <番号...>`：keyを持つ子processとして、タイトルだけを標準出力へ返す
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  if (process.argv[2] === 'fetch' && process.env.LINEAR_API_KEY && process.env.ILLUSTRATE_LINEAR_TEAM) {
+  if (process.argv[2] === 'fetch' && process.env.LINEAR_API_KEY && process.env.DOCVIEW_LINEAR_TEAM) {
     const numbers = process.argv.slice(3).map(Number).filter(Number.isSafeInteger);
     fetchLinearTitles(numbers, {
       apiKey: process.env.LINEAR_API_KEY,
-      team: process.env.ILLUSTRATE_LINEAR_TEAM,
-      url: process.env.ILLUSTRATE_LINEAR_API_URL || undefined,
+      team: process.env.DOCVIEW_LINEAR_TEAM,
+      url: process.env.DOCVIEW_LINEAR_API_URL || undefined,
     }).then(
       (titles) => process.stdout.write(JSON.stringify(Object.fromEntries(titles))),
       () => process.exit(1),

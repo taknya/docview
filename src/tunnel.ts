@@ -1,5 +1,5 @@
-// Illustrateの外部公開。ngrokのtunnelの設定は設定（`~/.config/illustrate/config.json`）の`tunnel`（domainとTraffic Policy）、
-// upstreamはIllustrateの`host`・`port`から作る。公開にはGoogle OAuthのallow-listを要り、無ければtunnelを起こさない。
+// Docviewの外部公開。ngrokのtunnelの設定は設定（`~/.config/docview/config.json`）の`tunnel`（domainとTraffic Policy）、
+// upstreamはDocviewの`host`・`port`から作る。公開にはGoogle OAuthのallow-listを要り、無ければtunnelを起こさない。
 
 import {
   createNgrok,
@@ -11,9 +11,9 @@ import {
 } from './platform.ts';
 import type { Settings } from './settings.ts';
 
-import { type IllustrateConfig, illustratePaths, loadIllustrateConfig } from './service.ts';
+import { type DocviewConfig, docviewPaths, loadDocviewConfig } from './service.ts';
 
-const ROLE = 'illustrate';
+const ROLE = 'docview';
 const DOMAIN_PATTERN = /^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/u;
 
 /** Google OAuthで入らせ、許したemail以外を拒むTraffic Policyか。外へ出す前にこれを要る */
@@ -43,17 +43,17 @@ function hasGoogleAllowList(policy: unknown): boolean {
 /** 設定のtunnelとupstream。設定に無い、またはdomainが不正なら例外 */
 function tunnelSettings(
   settings: Settings,
-  config: IllustrateConfig,
+  config: DocviewConfig,
 ): { domain: string; upstream: string; trafficPolicy: unknown } {
   const { tunnel } = config;
-  const file = illustratePaths(settings).config;
+  const file = docviewPaths(settings).config;
   if (!tunnel) {
     throw new Error(
-      `Illustrate tunnel is not configured: ${file} の tunnel（domain・trafficPolicy）を置いてください`,
+      `Docview tunnel is not configured: ${file} の tunnel（domain・trafficPolicy）を置いてください`,
     );
   }
   if (!DOMAIN_PATTERN.test(tunnel.domain ?? '')) {
-    throw new Error(`Illustrate tunnel config is invalid: ${file}`);
+    throw new Error(`Docview tunnel config is invalid: ${file}`);
   }
   return {
     domain: tunnel.domain,
@@ -63,17 +63,17 @@ function tunnelSettings(
 }
 
 /** tunnelを起こす（動いていれば使い回す。冪等）。公開URLのoriginも返す */
-export async function publishIllustrate(
+export async function publishDocview(
   { settings }: { settings: Settings },
   ngrok: Ngrok = createNgrok(),
 ): Promise<{ action: 'start' | 'reuse'; tunnel: TunnelState; url: string }> {
-  const paths = illustratePaths(settings);
+  const paths = docviewPaths(settings);
   const { domain, upstream, trafficPolicy } = tunnelSettings(
     settings,
-    loadIllustrateConfig(settings),
+    loadDocviewConfig(settings),
   );
   if (!hasGoogleAllowList(trafficPolicy)) {
-    throw new Error('illustrate tunnel requires a Google OAuth allow-list Traffic Policy');
+    throw new Error('docview tunnel requires a Google OAuth allow-list Traffic Policy');
   }
   const { action, tunnel } = await launchNgrok(
     {
@@ -93,28 +93,28 @@ export async function publishIllustrate(
 }
 
 /** tunnelを止めて記録を消す。公開していなければ何もしない */
-export async function unpublishIllustrate(
+export async function unpublishDocview(
   { settings }: { settings: Settings },
   ngrok: Ngrok = createNgrok(),
 ): Promise<{ stopped: boolean; tunnel: TunnelState | null }> {
-  const paths = illustratePaths(settings);
+  const paths = docviewPaths(settings);
   return stopNgrokRecord({ recordFile: paths.tunnelRecord, lockFile: paths.tunnelLock }, ngrok);
 }
 
-/** tunnel越しのビューアのURL（`hash`でHTMLを選んだ状態）。条件は`illustrateExternalUrl`と同じ */
-export function illustrateExternalViewerUrl(settings: Settings, hash: string): string {
-  return `${illustrateExternalUrl(settings, '/')}${hash}`;
+/** tunnel越しのビューアのURL（`hash`でHTMLを選んだ状態）。条件は`docviewExternalUrl`と同じ */
+export function docviewExternalViewerUrl(settings: Settings, hash: string): string {
+  return `${docviewExternalUrl(settings, '/')}${hash}`;
 }
 
-/** tunnel越しのURL。Illustrateのtunnelが設定どおりに動いているときだけ組み立てる */
-export function illustrateExternalUrl(settings: Settings, route: string): string {
-  const { domain, upstream } = tunnelSettings(settings, loadIllustrateConfig(settings));
+/** tunnel越しのURL。Docviewのtunnelが設定どおりに動いているときだけ組み立てる */
+export function docviewExternalUrl(settings: Settings, route: string): string {
+  const { domain, upstream } = tunnelSettings(settings, loadDocviewConfig(settings));
   const tunnel = readJsonFile<TunnelState>(
-    illustratePaths(settings).tunnelRecord,
+    docviewPaths(settings).tunnelRecord,
     'tunnel state',
   );
   if (tunnel?.domain !== domain || tunnel.upstream !== upstream) {
-    throw new Error('Illustrate external tunnel is not running with its configured contract');
+    throw new Error('Docview external tunnel is not running with its configured contract');
   }
   return new URL(route, `https://${domain}`).href;
 }

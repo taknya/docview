@@ -26,10 +26,10 @@ jobs:
         run: |
           set -eu
           version=${TAG#v}
-          name="illustrate_${version}"
+          name="docview_${version}"
           npm ci --omit=dev
           mkdir -p "build/$name" dist
-          cp -R illustrate src package.json node_modules "build/$name/"
+          cp -R docview src package.json node_modules "build/$name/"
           tar -C build -czf "dist/$name.tar.gz" "$name"
           (cd dist && sha256sum *.tar.gz > checksums.txt)
       - name: GitHub Release
