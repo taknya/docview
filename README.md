@@ -48,4 +48,4 @@ docview upgrade-maintenance --confirm
 1. 旧版の常駐serverを止める：`illustrate stop-maintenance --confirm`（tunnelを使っていれば先に `illustrate unpublish`）。
 2. `~/.config/illustrate/` を `~/.config/docview/` へ移す。`stateDir` を設定に書いていれば、その場所はそのまま使える（置き場の名前は変わらない）。
 3. mise の global を `github:taknya/docview` に替え、`github:taknya/illustrate` を消す。
-4. `docview install --confirm`、`docview ensure-running --confirm`。tunnelを使っていれば `docview publish`。
+4. `docview install --confirm`、`docview upgrade-maintenance --confirm`、`docview ensure-running --confirm`（installだけでは旧runtimeが有効のまま。旧版のprocess記録が残っていれば消す）。tunnelを使っていれば `docview publish`。
