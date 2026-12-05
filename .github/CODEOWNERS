@@ -1,0 +1,6 @@
+# 文書・入口・守りの仕組み（CI・CODEOWNERS自身）はownerの承認が要る。
+# 効かせるのはGitHub Rulesetsの「code ownerの承認を必須」（SOL-2396 歯止め）。
+README.md @taknya
+AGENTS.md @taknya
+CLAUDE.md @taknya
+/.github/ @taknya
