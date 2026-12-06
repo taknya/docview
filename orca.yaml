@@ -1,0 +1,3 @@
+scripts:
+  # worker の使用量に bot 名の札を付ける（bots repo の共通 tool）
+  setup: ~/.orca/bots/tools/label-worker
