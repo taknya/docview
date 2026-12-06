@@ -1,14 +1,14 @@
 // ユーザーから見た動きを守るtest：資料を作る・一覧に載る・URLを返す・画面の探す/未読。
 
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, realpathSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, readFileSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 
 import { createIllustrationIndex } from '../src/index-scan.ts';
 import { createDoc, generateDocId } from '../src/new-doc.ts';
-import { setNamespaces } from '../src/path-policy.ts';
+import { resolveServedFile, setNamespaces } from '../src/path-policy.ts';
 import { runCli } from '../src/program.ts';
 import {
   configureIds,
@@ -59,7 +59,7 @@ test('docview new：箱とindex.htmlを作り、id・dir・urlを返す。題と
   assert.equal(code, 0);
   const result = JSON.parse(out);
   assert.match(result.id, /^[0-9a-hjkmnp-tv-z]{6}$/);
-  assert.equal(result.dir, path.join(engineering, 'Docs', result.id));
+  assert.equal(result.dir, path.join(engineering, 'Reports', result.id));
   assert.equal(result.url, `http://localhost:41783/#${result.id}`);
   const html = readFileSync(path.join(result.dir, 'index.html'), 'utf8');
   assert.match(html, /<title>A &amp; &lt;B&gt;<\/title>/);
@@ -142,4 +142,57 @@ test('画面：新旧の資料を題・ID・関係で探せて、#idでも旧の
   assert.equal(isUnread(entries[0], { k7m2qx: 3000 }, 0), false);
   assert.equal(isUnread(entries[0], { k7m2qx: 2000 }, 0), true);
   assert.equal(isUnread(entries[0], {}, 3000), false);
+});
+
+test('旧のDocsだけの根では、Docsに作り、Docsの箱も一覧と解決に載る。Reportsができたら、そちらに作る', async () => {
+  const { engineering, env } = workspace();
+  mkdirSync(path.join(engineering, 'Docs', 'aaaaaa'), { recursive: true });
+  writeFileSync(path.join(engineering, 'Docs', 'aaaaaa', 'index.html'), '<title>旧名の資料</title>');
+  const before = JSON.parse((await cli(env, 'new', '--title', 'a', '--json')).out);
+  assert.equal(before.dir, path.join(engineering, 'Docs', before.id));
+  assert.equal(JSON.parse((await cli(env, 'resolve', 'aaaaaa')).out).viewerUrl, 'http://localhost:41783/#aaaaaa');
+
+  mkdirSync(path.join(engineering, 'Reports', 'aaaaaa'), { recursive: true });
+  writeFileSync(path.join(engineering, 'Reports', 'aaaaaa', 'index.html'), '<title>新名の資料</title>');
+  const after = JSON.parse((await cli(env, 'new', '--title', 'b', '--json')).out);
+  assert.equal(after.dir, path.join(engineering, 'Reports', after.id));
+
+  setNamespaces(NAMESPACES);
+  const index = createIllustrationIndex({ engineeringRoot: engineering });
+  index.list();
+  await index.settled();
+  const entries = index.list();
+  // 同じIDが新旧にあれば新しい名前の箱だけ。旧名だけの箱（before）も載る
+  assert.equal(entries.filter((entry) => entry.id === 'aaaaaa').length, 1);
+  assert.equal(entries.find((entry) => entry.id === 'aaaaaa')?.title, '新名の資料');
+  assert.ok(entries.some((entry) => entry.id === before.id));
+});
+
+test('入れ子の置き場（Archive/Issues）の箱も一覧に載り、URLで引ける。symlinkの置き場は配らない', async () => {
+  const { engineering } = workspace();
+  const nested = [{ prefix: 'ABC-', directory: 'Archive/Issues', kind: 'issue' as const }];
+  setNamespaces(nested);
+  mkdirSync(path.join(engineering, 'Archive', 'Issues', 'ABC-7'), { recursive: true });
+  writeFileSync(path.join(engineering, 'Archive', 'Issues', 'ABC-7', 'a.html'), '<title>凍結した資料</title>');
+  const index = createIllustrationIndex({ engineeringRoot: engineering });
+  index.list();
+  await index.settled();
+  assert.equal(index.list().find((entry) => entry.id === 'ABC-7')?.title, '凍結した資料');
+  const served = resolveServedFile({ engineeringRoot: engineering, id: 'ABC-7', relativeFile: 'a.html' });
+  assert.equal(served.absolutePath, path.join(engineering, 'Archive', 'Issues', 'ABC-7', 'a.html'));
+
+  // 3階層・絶対path・..は設定として受け付けない
+  for (const directory of ['A/B/C', '/abs', '../x', 'A/../B']) {
+    assert.throws(() => setNamespaces([{ prefix: 'ABC-', directory, kind: 'issue' }]));
+  }
+  setNamespaces(nested);
+
+  // 置き場の途中がsymlinkなら、外のfileは配らない
+  const outside = path.join(path.dirname(engineering), 'outside');
+  mkdirSync(path.join(outside, 'ABC-9'), { recursive: true });
+  writeFileSync(path.join(outside, 'ABC-9', 'a.html'), 'x');
+  symlinkSync(outside, path.join(engineering, 'Archive', 'Link'));
+  setNamespaces([{ prefix: 'ABC-', directory: 'Archive/Link', kind: 'issue' }]);
+  assert.throws(() => resolveServedFile({ engineeringRoot: engineering, id: 'ABC-9', relativeFile: 'a.html' }));
+  setNamespaces(NAMESPACES);
 });

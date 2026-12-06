@@ -41,7 +41,7 @@ docview service uninstall   # 登録を外す（公開中ならtunnelも止め�
 
 ## 資料を作る・開く
 
-資料は1つが1つの箱 `<engineeringRoot>/Docs/<id>/`（IDは6文字のランダム。0–9とa–zからi・l・o・uを除いた32字）。
+資料は1つが1つの箱 `<engineeringRoot>/Reports/<id>/`（旧の名前`Docs/`も読む。IDは6文字のランダム。0–9とa–zからi・l・o・uを除いた32字）。
 
 ```sh
 docview new --title "題" [--ref item:518]... [--json]   # 箱とindex.htmlの雛形を作り、id・dir・urlを返す

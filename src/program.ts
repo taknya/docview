@@ -105,7 +105,7 @@ export function buildProgram(context: DocviewContext): Command {
 
   program
     .command('new')
-    .description('資料の箱（Docs/<id>/）を作り、index.htmlの雛形を置く。id・dir・urlを返す（serverが止まっていても作れる）')
+    .description('資料の箱（Reports/<id>/）を作り、index.htmlの雛形を置く。id・dir・urlを返す（serverが止まっていても作れる）')
     .requiredOption('--title <title>', '資料の題（`<title>`）')
     .option('--ref <ref>', '関係する仕事（item:518・ABC-12など。何度でも）', collect, [] as string[])
     .option('--json', 'JSONで返す', false)

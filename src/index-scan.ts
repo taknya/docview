@@ -15,7 +15,7 @@ export interface IllustrationEntry {
   mtime: number;
   /** HTMLの`<title>`。旧の箱は直近に更新したものだけ読む */
   title?: string;
-  /** 資料の箱（Docs）だけ：`docview:ref`の値（関係する仕事）と、箱であること */
+  /** 資料の箱（Reports）だけ：`docview:ref`の値（関係する仕事）と、箱であること */
   kind?: 'doc';
   refs?: string[];
 }
@@ -168,6 +168,8 @@ export function createIllustrationIndex({
       const root = realpathSync(path.resolve(engineeringRoot));
       const entries: IllustrationEntry[] = [];
       const namespaces = servedNamespaces();
+      // 資料のIDが新旧の名前の両方にあれば、先の（新しい名前の）箱だけを出す
+      const seenDocs = new Set<string>();
       for (const { directory } of namespaces) {
         let ids: string[];
         try {
@@ -176,8 +178,10 @@ export function createIllustrationIndex({
           continue;
         }
         for (const id of ids) {
-          const namespace = namespaces.find((candidate) => candidate.pattern.test(id));
-          if (namespace?.directory !== directory) continue;
+          const namespace = namespaces.find(
+            (candidate) => candidate.directory === directory && candidate.pattern.test(id),
+          );
+          if (!namespace) continue;
           const idDirectory = path.join(root, directory, id);
           let stats;
           try {
@@ -187,6 +191,7 @@ export function createIllustrationIndex({
           }
           if (stats.isSymbolicLink() || !stats.isDirectory()) continue;
           if (namespace.kind === 'doc') {
+            if (seenDocs.has(id)) continue;
             // 資料の箱：題・関係は`index.html`、更新時刻は箱の中でいちばん新しいfile
             const index = path.join(idDirectory, 'index.html');
             let indexStats;
@@ -196,6 +201,7 @@ export function createIllustrationIndex({
               continue;
             }
             if (indexStats.isSymbolicLink() || !indexStats.isFile()) continue;
+            seenDocs.add(id);
             const mtime = newestMtime(idDirectory) || Math.floor(indexStats.mtimeMs);
             const head = wanted(index, `${indexStats.mtimeMs}:${indexStats.size}`, true);
             entries.push({
