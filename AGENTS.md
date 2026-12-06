@@ -9,7 +9,7 @@
 | key | 必須 | 意味 |
 | --- | --- | --- |
 | `engineeringRoot` | 必須 | HTMLの置き場の根（絶対path。symlinkでない実directory） |
-| `namespaces` | 必須 | 識別子の種類の配列。`prefix`（例：`ABC-`。`<prefix><番号>`が識別子）・`directory`（根の中の置き場）・`kind`（`issue`か`project`） |
+| `namespaces` | 必須 | 識別子の種類の配列。`prefix`（例：`ABC-`。`<prefix><番号>`が識別子）・`directory`（根の中の置き場。`Archive/Issues`のように2階層まで入れ子にできる）・`kind`（`issue`か`project`） |
 | `linearTeam` | | issueのタイトルをLinearから引くときのteam key。無ければ番号だけで動く |
 | `port` | | 既定41783 |
 | `stateDir` | | runtimeとprocessの記録。既定`~/.local/state/docview` |
@@ -33,7 +33,7 @@
 
 ## 資料
 
-新しい資料は`docview new`で`<engineeringRoot>/Docs/<id>/`に作る（`namespaces`には書かない、docview自身の置き場）。一覧は`index.html`の`<title>`と`docview:ref`・箱の中の最新の更新時刻を毎回読み、serverに状態を持たせない。未読はbrowserだけが覚える。
+新しい資料は`docview new`で`<engineeringRoot>/Reports/<id>/`に作る（`namespaces`には書かない、docview自身の置き場。名前を変える前の根にある旧`Docs/`も読み、`Reports/`が無い間は`Docs/`に作る）。一覧は`index.html`の`<title>`と`docview:ref`・箱の中の最新の更新時刻を毎回読み、serverに状態を持たせない。未読はbrowserだけが覚える。
 
 ## 開発
 

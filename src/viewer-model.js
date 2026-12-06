@@ -80,7 +80,7 @@ export function linearUrl(ref) {
 }
 
 /**
- * 一覧の1行は「箱」。資料の箱（Docs/<id>）は`index.html`、旧の箱（SOL-N）は直下のHTMLをまとめる。
+ * 一覧の1行は「箱」。資料の箱（Reports/<id>）は`index.html`、旧の箱（SOL-N）は直下のHTMLをまとめる。
  * 題は、資料は`<title>`、旧はissueの題（無ければ、HTMLが1本ならその題、複数ならid）。新しい順
  */
 export function boxesOf(entries) {

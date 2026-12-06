@@ -12,14 +12,18 @@ import path from 'node:path';
 export interface Namespace {
   /** 識別子の接頭辞（例：`ABC-`）。`<接頭辞><番号>`の形だけを識別子とする */
   prefix: string;
-  /** 公開rootの中の置き場（例：`Issues`） */
+  /** 公開rootの中の置き場（例：`Issues`、入れ子は2階層まで：`Archive/Issues`） */
   directory: string;
   /** issue（Linearのissueに当たる）か、project */
   kind: 'issue' | 'project';
 }
 
-/** 資料の箱（`<根>/Docs/<id>/`）。設定には書かない、docview自身の置き場 */
-export const DOCS_DIRECTORY = 'Docs';
+/**
+ * 資料の箱（`<根>/Reports/<id>/`）。設定には書かない、docview自身の置き場。
+ * 旧の名前`Docs`は、名前を変える間だけ読む（同じIDが両方にあれば`Reports`を優先する）。
+ */
+export const DOCS_DIRECTORY = 'Reports';
+export const LEGACY_DOCS_DIRECTORY = 'Docs';
 /** 資料のIDの文字。Crockford Base32の小文字（0-9とa-zから i・l・o・u を除いた32字） */
 export const DOC_ID_ALPHABET = '0123456789abcdefghjkmnpqrstvwxyz';
 export const DOC_ID_LENGTH = 6;
@@ -35,17 +39,15 @@ interface CompiledNamespace {
 let namespaces: readonly CompiledNamespace[] | null = null;
 
 export function setNamespaces(list: readonly Namespace[]): void {
-  const docs: CompiledNamespace = Object.freeze({
-    prefix: '',
-    directory: DOCS_DIRECTORY,
-    kind: 'doc',
-    pattern: DOC_ID_PATTERN,
-  });
+  const docs = [DOCS_DIRECTORY, LEGACY_DOCS_DIRECTORY].map(
+    (directory): CompiledNamespace =>
+      Object.freeze({ prefix: '', directory, kind: 'doc', pattern: DOC_ID_PATTERN }),
+  );
   namespaces = Object.freeze([
     ...list.map((namespace) => {
       if (
         !/^[A-Za-z0-9][A-Za-z0-9-]*-$/.test(namespace.prefix) ||
-        !/^[^/\\.][^/\\]*$/.test(namespace.directory) ||
+        !/^[^/\\.][^/\\]*(\/[^/\\.][^/\\]*)?$/.test(namespace.directory) ||
         (namespace.kind !== 'issue' && namespace.kind !== 'project')
       ) {
         throw new Error(`Docview namespace is invalid: ${JSON.stringify(namespace)}`);
@@ -55,7 +57,7 @@ export function setNamespaces(list: readonly Namespace[]): void {
         pattern: new RegExp(`^${namespace.prefix}[1-9][0-9]*$`),
       });
     }),
-    docs,
+    ...docs,
   ]);
 }
 
@@ -70,10 +72,13 @@ export function servedNamespaces(): readonly CompiledNamespace[] {
   return namespaces;
 }
 
-function namespaceDirectory(id: string): string {
-  const namespace = servedNamespaces().find(({ pattern }) => pattern.test(id ?? ''));
-  if (!namespace) throw new Error(`invalid Docview id: ${id}`);
-  return namespace.directory;
+/** 識別子の置き場の候補（資料のIDは、新旧の名前の順） */
+function namespaceDirectories(id: string): string[] {
+  const directories = servedNamespaces()
+    .filter(({ pattern }) => pattern.test(id ?? ''))
+    .map(({ directory }) => directory);
+  if (directories.length === 0) throw new Error(`invalid Docview id: ${id}`);
+  return directories;
 }
 
 function isServedId(id: string | undefined): id is string {
@@ -147,6 +152,14 @@ function pathSegments(relativeFile: string): string[] {
   return segments;
 }
 
+function existsDirectory(target: string): boolean {
+  try {
+    return lstatSync(target).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
 function assertInside(parent: string, child: string): void {
   const relative = path.relative(parent, child);
   if (
@@ -176,7 +189,7 @@ export function resolveServedFile({
   relativeFile: string;
   htmlOnly?: boolean;
 }): ServedFile {
-  const directory = namespaceDirectory(id);
+  const directories = namespaceDirectories(id);
   const segments = pathSegments(relativeFile);
   const extension = path.extname(segments.at(-1) ?? '').toLowerCase();
   if (htmlOnly && !isHtmlExtension(extension)) {
@@ -187,6 +200,17 @@ export function resolveServedFile({
   }
 
   const root = realpathSync(path.resolve(engineeringRoot));
+  const directory =
+    directories.find((candidate) => existsDirectory(path.join(root, candidate, id))) ??
+    directories[0];
+  // 入れ子の置き場（`Archive/Issues`）の途中がsymlinkなら、外へ出られるので配らない
+  let parent = root;
+  for (const part of directory.split('/')) {
+    parent = path.join(parent, part);
+    if (lstatSync(parent).isSymbolicLink()) {
+      throw new Error(`Docview directory is invalid: ${directory}/${id}`);
+    }
+  }
   const idDirectory = path.join(root, directory, id);
   const idStats = lstatSync(idDirectory);
   if (idStats.isSymbolicLink() || !idStats.isDirectory()) {
@@ -212,7 +236,7 @@ export function resolveServedFile({
 }
 
 export function routeForServedFile(id: string, relativeFile: string): string {
-  namespaceDirectory(id);
+  namespaceDirectories(id);
   const segments = pathSegments(relativeFile);
   return `/${[id, ...segments].map(encodeURIComponent).join('/')}`;
 }

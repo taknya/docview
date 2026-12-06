@@ -1,11 +1,16 @@
-// `docview new`：資料の箱（`<根>/Docs/<id>/`）を作り、index.htmlの雛形を置く。
+// `docview new`：資料の箱（`<根>/Reports/<id>/`。名前を変える前の根は`Docs`）を作り、index.htmlの雛形を置く。
 // IDは暗号の乱数で作り、箱を「無いときだけ作る」（mkdirがEEXISTなら作り直す）ので、数える所も、serverも要らない。
 
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
-import { DOC_ID_ALPHABET, DOC_ID_LENGTH, DOCS_DIRECTORY } from './path-policy.ts';
+import {
+  DOC_ID_ALPHABET,
+  DOC_ID_LENGTH,
+  DOCS_DIRECTORY,
+  LEGACY_DOCS_DIRECTORY,
+} from './path-policy.ts';
 
 const MAX_ATTEMPTS = 20;
 
@@ -34,6 +39,22 @@ ${metas}</head><body>
 `;
 }
 
+function isDirectory(target: string): boolean {
+  try {
+    return lstatSync(target).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+/** 箱を作る置き場。`Reports`を使う。旧の`Docs`だけがある根（名前を変える前）は、`Docs`のまま作る */
+function docsDirectory(engineeringRoot: string): string {
+  const legacyOnly =
+    !isDirectory(path.join(engineeringRoot, DOCS_DIRECTORY)) &&
+    isDirectory(path.join(engineeringRoot, LEGACY_DOCS_DIRECTORY));
+  return path.join(engineeringRoot, legacyOnly ? LEGACY_DOCS_DIRECTORY : DOCS_DIRECTORY);
+}
+
 export function createDoc({
   engineeringRoot,
   title,
@@ -48,7 +69,7 @@ export function createDoc({
   const cleanTitle = title.replace(/\s+/g, ' ').trim();
   if (!cleanTitle) throw new Error('--title is required');
   const cleanRefs = refs.map((ref) => ref.replace(/\s+/g, ' ').trim()).filter(Boolean);
-  const docs = path.join(engineeringRoot, DOCS_DIRECTORY);
+  const docs = docsDirectory(engineeringRoot);
   mkdirSync(docs, { recursive: true });
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
     const id = idSource();
