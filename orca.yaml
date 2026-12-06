@@ -1,3 +1,5 @@
+# setup（札の書き込み）が終わってから agent を起動する
+setupAgentStartupPolicy: wait-for-setup
 scripts:
   # worker の使用量に bot 名の札を付ける（bots repo の共通 tool）
   setup: ~/.orca/bots/tools/label-worker
