@@ -53,6 +53,16 @@ docview resolve <id>                                    # 資料のURL（viewerU
 - 画面は `http://localhost:41783/#<id>` で全幅に開く。`⌘K`（または`/`）で探す窓が開く（新しい順。題・ID・関係で絞る。↑↓で選びEnter、Escで閉じる）。未読は、browserが「IDごとに最後に見た更新時刻」を覚えて数える。開いている資料が直ると、その場で読み直す。
 - 探す窓の1行は「箱」。旧の`<接頭辞><番号>/`の箱は動かさず、箱ごとに1行（題はissueの題）で「旧」として並ぶ。HTMLが2本以上の箱は、開くと箱の中の一覧が出る。サブフォルダの中（部品）は一覧に出さないが、URLでは開ける。文字を打つと、箱の中のファイル名・題にも当たる。上の帯は道具だけで、題は出さない（タブの名前に出る）。`#SOL-N/ファイル名`で開ける（`docview resolve --id SOL-N --file ファイル名`）。
 
+## 資料の作り方・渡し方
+
+skill `visualize` から移した道具の決まり。見せ方は skill `visualize`、置き場の地図は skill `drive-layout`。
+
+- **箱**：資料は1つが1つの箱。`docview new --title "題" [--ref item:N] [--ref SOL-N]` で作り、HTMLは箱の `index.html`。画像・部品は同じ箱に置く（ownerの決定 2026-12-05、item 518）。直すときは同じ箱を直す。
+- **渡す**：`docview new` が返した URL（`http://localhost:41783/#<ID>`）を `[題（ID）](URL)` で渡す。`docview resolve <ID>` でも得られる。渡す前に `docview ensure-running --confirm`。
+- **リンクの形**：必ずビューア経由（`#<ID>`）で渡す。箱の中の別ページは `#<ID>/<ファイル名>`（例：`http://localhost:41783/#zc4cdg/5-diff.html`。開くことを確かめた）。`http://localhost:41783/<ID>/<ファイル>.html` の直リンクは、ビューアの帯が消えて他の資料へ移れないので渡さない。
+- **外へ見せる**：人間が求めたときだけ `docview publish`。開けなければ `ensure-running --confirm` の後にもう一度 publish。domain は `sapilio-visual.ngrok.app` だけ（Google OAuth の許可リストがある）。tunnel の設定と許可リストは変えない。求められていないのに公開しない。
+- **音声・動画・画像**：共有ドライブへ写さず、HTMLから `/data/pipeline/…`・`/data/shorts/…`・`/data/issues/…` で HDD の元の置き場を指す（例：`<audio src="/data/pipeline/runs/episodes/<run>/phases/narrate/audio.m4a">`）。HDD が外れている間は再生できず、上部に帯が出る。
+
 ## 設定
 
 `~/.config/docview/config.json` の1つだけ。例（値は架空）：
