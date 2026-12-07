@@ -631,8 +631,8 @@ function onKey(event) {
   } else if (event.key === '/' && !event.metaKey && !event.ctrlKey && !event.altKey && !typing) {
     event.preventDefault();
     palette(true);
-  } else if (event.key === 'Escape' && !event.isComposing) {
-    // 変換中のEscは変換の取り消しに任せる。それ以外は、開いているものを1回で閉じる
+  } else if (event.key === 'Escape' || event.code === 'Escape') {
+    // 日本語の変換中（isComposing・keyCode 229）でも、開いているものを1回で閉じる（入力中の文字は捨てる）
     const target = escapeTarget({ palette: paletteOpen(), siblings: siblingMenuOpen(), info: infoOpen() });
     if (!target) return;
     event.preventDefault();
