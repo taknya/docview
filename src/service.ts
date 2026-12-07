@@ -51,6 +51,8 @@ const RUNTIME_FILES = [
   'runtime-server.ts',
   'path-policy.ts',
   'index-scan.ts',
+  'markdown.ts',
+  'marked.js',
   'scan-service.ts',
   'scan-worker.ts',
   'issue-titles.ts',

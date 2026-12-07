@@ -90,6 +90,7 @@ const SENSITIVE_NAME_PATTERN =
 const SERVED_EXTENSIONS = new Set([
   '.html',
   '.htm',
+  '.md',
   '.css',
   '.js',
   '.mjs',
@@ -130,6 +131,11 @@ export function isServableName(segment: string): boolean {
 /** HTMLをentryにできる拡張子か */
 export function isHtmlExtension(extension: string): boolean {
   return extension === '.html' || extension === '.htm';
+}
+
+/** .md（読める形のHTMLにして配る）か */
+export function isMarkdownExtension(extension: string): boolean {
+  return extension === '.md';
 }
 
 function pathSegments(relativeFile: string): string[] {
