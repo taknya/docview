@@ -420,6 +420,7 @@ export function spawnRuntime({
           tunnel: undefined,
           port,
           dataRoots: paths.dataRoots,
+          headCacheFile: path.join(paths.root, 'head-cache.json'),
         }),
         DOCVIEW_SOURCE_TREE_SHA: runtime.sourceTreeSha,
         DOCVIEW_SECRET_RUN: secretRun,
