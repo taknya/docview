@@ -97,7 +97,7 @@ export function linearUrl(ref) {
 
 /**
  * 一覧の1行。資料の箱（Reports/<id>）は、直下の資料（.html・.md）1本が1行（箱では束ねない）で、
- * 2行目に箱の題を出す。旧の箱（SOL-N）は従来どおり、直下のHTMLをまとめて1行。新しい順
+ * 2行目はID・更新時刻だけ（箱の題は出さない。探すときの当たりには使う）。旧の箱（SOL-N）は従来どおり、直下のHTMLをまとめて1行。新しい順
  */
 export function boxesOf(entries) {
   const byId = new Map();

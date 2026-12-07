@@ -322,11 +322,6 @@ function renderList() {
     id.className = 'mono';
     id.textContent = box.id;
     const parts = [];
-    if (box.kind === 'doc') {
-      const boxTitle = text(box.boxTitle);
-      boxTitle.className = 'cut';
-      parts.push(boxTitle);
-    }
     parts.push(id);
     if (box.kind === 'old') parts.push(text(box.files.length > 1 ? `旧 · ${box.files.length}本` : '旧'));
     if (box.kind === 'doc' && isMarkdown(box.files[0])) parts.push(mdTag());
