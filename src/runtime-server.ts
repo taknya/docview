@@ -32,6 +32,8 @@ interface RuntimeConfig {
   linearTeam?: string;
   /** 外付けHDDなどの置き場（`/data/<置き場>/…`）の入口。設定の`dataRoots` */
   dataRoots?: DataRoots;
+  /** 読んだ題・refsを残すfile（stateDirの中） */
+  headCacheFile?: string;
 }
 
 const EXTERNAL_MEDIA_PATH = '/__external-media.json';
@@ -117,6 +119,7 @@ const scan = createScanService({
   engineeringRoot: config.engineeringRoot,
   namespaces: config.namespaces,
   dataRoots,
+  ...(config.headCacheFile ? { headCacheFile: config.headCacheFile } : {}),
   log: logEvent,
 });
 // このthreadのloopの遅れを、前兆として記録する

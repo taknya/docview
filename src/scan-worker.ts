@@ -28,6 +28,8 @@ export interface ScanWorkerData {
   dataRoots: DataRoots;
   /** 走査が終わってから次を始めるまでの間隔（ms） */
   intervalMs: number;
+  /** 題・refsのcache file（stateDirの中）。無ければ残さない */
+  headCacheFile?: string;
 }
 
 export type ResolveJob =
@@ -82,6 +84,7 @@ async function loop(scan: () => unknown, type: string): Promise<never> {
 if (data.kind === 'index') {
   const index = createIllustrationIndex({
     engineeringRoot: data.engineeringRoot,
+    ...(data.headCacheFile ? { cacheFile: data.headCacheFile } : {}),
   });
   void loop(() => index.list(), 'index');
 } else if (data.kind === 'media') {

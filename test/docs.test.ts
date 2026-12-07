@@ -327,3 +327,43 @@ test('画面：Escは開いているものを1回で閉じる（一覧→同じ�
   assert.equal(escapeTarget({ palette: true, siblings: true, info: true }), 'palette');
   assert.equal(escapeTarget({ palette: false, siblings: false, info: false }), null);
 });
+
+test('題・refsのcache：書いて読み直すと読み直さず、更新時刻が変わると読み直し、壊れたfileは無視する', async () => {
+  const { engineering } = workspace();
+  setNamespaces(NAMESPACES);
+  const box = path.join(engineering, 'Reports', 'cache1');
+  mkdirSync(box, { recursive: true });
+  const page = path.join(box, 'a.html');
+  writeFileSync(page, '<title>AAAA</title>');
+  const stamp = new Date('2026-01-01T00:00:00Z');
+  utimesSync(page, stamp, stamp);
+  const cacheFile = path.join(engineering, '..', 'state', 'head-cache.json');
+
+  const first = createIllustrationIndex({ engineeringRoot: engineering, cacheFile });
+  first.list();
+  await first.settled();
+  assert.ok(existsSync(cacheFile));
+
+  // 同じ更新時刻・大きさで中身だけ変える：読み直さないので題は前のまま
+  writeFileSync(page, '<title>BBBB</title>');
+  utimesSync(page, stamp, stamp);
+  const second = createIllustrationIndex({ engineeringRoot: engineering, cacheFile });
+  assert.equal(second.list().find((entry) => entry.id === 'cache1')?.title, 'AAAA');
+
+  // 更新時刻が変われば読み直す
+  const later = new Date('2026-01-02T00:00:00Z');
+  utimesSync(page, later, later);
+  const third = createIllustrationIndex({ engineeringRoot: engineering, cacheFile });
+  third.list();
+  await third.settled();
+  assert.equal(third.list().find((entry) => entry.id === 'cache1')?.title, 'BBBB');
+
+  // 壊れたfile・版違いは捨てて空から始める（エラーにしない）
+  for (const broken of ['{not json', JSON.stringify({ version: 999, files: {} })]) {
+    writeFileSync(cacheFile, broken);
+    const fresh = createIllustrationIndex({ engineeringRoot: engineering, cacheFile });
+    fresh.list();
+    await fresh.settled();
+    assert.equal(fresh.list().find((entry) => entry.id === 'cache1')?.title, 'BBBB');
+  }
+});

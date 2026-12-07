@@ -33,6 +33,8 @@ export interface ScanServiceOptions {
   engineeringRoot: string;
   namespaces: Namespace[];
   dataRoots: DataRoots;
+  /** 題・refsのcache file */
+  headCacheFile?: string;
   /** 構造化logを1行で出す（既定は何もしない） */
   log?: (event: Record<string, unknown>) => void;
   now?: () => number;
@@ -68,6 +70,7 @@ export function createScanService(options: ScanServiceOptions) {
       namespaces: options.namespaces,
       engineeringRoot: options.engineeringRoot,
       dataRoots: options.dataRoots,
+      ...(options.headCacheFile ? { headCacheFile: options.headCacheFile } : {}),
       intervalMs: kind === 'resolve' ? 0 : intervals[kind],
     };
     return new Worker(workerUrl, { workerData });
