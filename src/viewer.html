@@ -26,7 +26,7 @@ button{font:inherit;color:inherit}
 .ref{font-size:12px;border:1px solid var(--bar-line);border-radius:999px;padding:0 8px;color:var(--bar-link);white-space:nowrap;text-decoration:none}
 a.ref:hover{background:var(--bar-hover);text-decoration:underline}
 .round{width:28px;height:28px;padding:0;border-radius:50%;justify-content:center;font-weight:700;font-family:Georgia,serif;font-style:italic}
-.info{position:absolute;top:50px;right:8px;z-index:25;width:min(320px,calc(100vw - 16px));background:var(--bg);border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 40px rgba(0,0,0,.3);padding:6px 14px;font-size:13px}
+.info{position:fixed;top:50px;right:8px;z-index:25;width:min(320px,calc(100vw - 16px));background:var(--bg);border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 40px rgba(0,0,0,.3);padding:6px 14px;font-size:13px}
 .info[hidden]{display:none}
 .info dl{margin:0}
 .info .item{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);min-height:40px}
@@ -37,8 +37,9 @@ a.ref:hover{background:var(--bar-hover);text-decoration:underline}
 .info .btn:hover{background:var(--hover)}
 .info .ref{color:var(--acc);border-color:var(--line)}
 .info .new{color:var(--ok);font-weight:700}
-.sibs{position:absolute;top:50px;right:8px;z-index:25;width:min(420px,calc(100vw - 16px));max-height:min(70vh,520px);overflow:auto;background:var(--bg);border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 40px rgba(0,0,0,.3);padding:4px 0}
+.sibs{position:fixed;top:50px;right:8px;z-index:25;width:min(420px,calc(100vw - 16px));max-height:min(70vh,520px);overflow:auto;background:var(--bg);border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 40px rgba(0,0,0,.3);padding:4px 0}
 .sibs[hidden]{display:none}
+.row .num{flex:none;width:14px;text-align:right;color:var(--mut);font-size:12px;font-variant-numeric:tabular-nums;margin-top:1px}
 .row.here{background:var(--sel);border-left-color:var(--acc)}
 .row .now{font-size:11px;color:var(--acc);font-weight:700;margin-left:6px;white-space:nowrap}
 .tag{font-size:10px;border:1px solid var(--line);border-radius:4px;padding:0 4px;color:var(--mut);flex:none}
@@ -78,8 +79,6 @@ iframe[hidden]{display:none}
 .toast.on{opacity:1}
 @media (max-width:760px){
  .bar{flex-wrap:wrap}
- .sibs{top:auto;position:fixed;left:8px;right:8px;width:auto;bottom:8px;max-height:70vh}
- .info{left:8px;right:8px;width:auto}
  .hide-sm{display:none}
  .pal{padding-top:0}
  .pbox{width:100vw;max-height:100vh;height:100%;border-radius:0;border:0}
@@ -363,12 +362,16 @@ function renderList() {
 function renderSiblings() {
   const host = $('sibs');
   host.replaceChildren();
-  for (const entry of siblingsOf(entries, current)) {
+  sibList = siblingsOf(entries, current);
+  sibList.forEach((entry, index) => {
     const here = current && entryKey(entry) === entryKey(current);
     const row = document.createElement('div');
-    row.className = `row${unreadOf(entry) && !here ? ' unread' : ''}${here ? ' here' : ''}`;
+    row.className = `row${unreadOf(entry) && !here ? ' unread' : ''}${here ? ' here' : ''}${index === sibHl ? ' hl' : ''}`;
     row.setAttribute('role', 'option');
-    if (here) row.setAttribute('aria-selected', 'true');
+    if (index === sibHl) row.setAttribute('aria-selected', 'true');
+    const num = document.createElement('span');
+    num.className = 'num';
+    num.textContent = index < 9 ? String(index + 1) : '';
     const dot = document.createElement('i');
     dot.className = 'dot';
     const body = document.createElement('div');
@@ -387,18 +390,41 @@ function renderSiblings() {
     if (isMarkdown(entry)) meta.append(mdTag());
     meta.append(text(entry.file), '·', text(formatAgo(entry.mtime)));
     body.append(name, meta);
-    row.append(dot, body);
-    row.addEventListener('click', () => {
-      siblingMenu(false);
-      if (!here) select(entry);
-    });
+    row.append(num, dot, body);
+    row.addEventListener('click', () => openSibling(index));
     host.append(row);
-  }
+  });
 }
+let sibList = [];
+let sibHl = 0;
+function openSibling(index) {
+  const entry = sibList[index];
+  if (!entry) return;
+  siblingMenu(false);
+  if (!current || entryKey(entry) !== entryKey(current)) select(entry);
+}
+// 窓の幅に関わらず、ボタンの真下に付ける（右端をボタンにそろえ、足りなければ左右8pxを残して広げる）
+function placePop(pop, button) {
+  if (pop.hidden) return;
+  const rect = button.getBoundingClientRect();
+  const width = Math.min(pop.id === 'sibs' ? 420 : 320, window.innerWidth - 16);
+  const left = Math.max(8, Math.min(rect.right - width, window.innerWidth - 8 - width));
+  pop.style.top = `${Math.round(rect.bottom + 6)}px`;
+  pop.style.left = `${Math.round(left)}px`;
+  pop.style.right = 'auto';
+  pop.style.width = `${width}px`;
+  pop.style.maxHeight = `${Math.max(120, window.innerHeight - rect.bottom - 14)}px`;
+}
+function placePops() {
+  placePop($('sibs'), $('sibbtn'));
+  placePop($('info'), $('infobtn'));
+}
+window.addEventListener('resize', placePops);
 const infoOpen = () => !$('info').hidden;
 function infoPop(on) {
   $('info').hidden = !on;
   $('infobtn').setAttribute('aria-expanded', String(on));
+  placePops();
 }
 const siblingMenuOpen = () => !$('sibs').hidden;
 function siblingMenu(on) {
@@ -406,8 +432,10 @@ function siblingMenu(on) {
   $('sibs').hidden = !on;
   $('sibbtn').setAttribute('aria-expanded', String(on));
   if (on) {
+    sibHl = Math.max(0, siblingsOf(entries, current).findIndex((entry) => current && entryKey(entry) === entryKey(current)));
     renderSiblings();
-    $('sibs').querySelector('.here')?.scrollIntoView({ block: 'nearest' });
+    placePops();
+    $('sibs').querySelector('.hl')?.scrollIntoView({ block: 'nearest' });
   }
 }
 
@@ -639,6 +667,9 @@ function onKey(event) {
   if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
     event.preventDefault();
     palette(!paletteOpen());
+  } else if (siblingMenuOpen() && !paletteOpen() && !typing && !event.metaKey && !event.ctrlKey && !event.altKey && !event.isComposing && siblingKey(event)) {
+    event.preventDefault();
+    event.stopPropagation();
   } else if (event.key === '/' && !event.metaKey && !event.ctrlKey && !event.altKey && !typing) {
     event.preventDefault();
     palette(true);
@@ -650,6 +681,24 @@ function onKey(event) {
       event.stopPropagation();
     }
   }
+}
+// 同じ箱の資料の一覧が開いているとき：↑↓で選ぶ・Enterで開く・1〜9でその番号へ。使ったら true
+function siblingKey(event) {
+  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    sibHl = stepIndex(sibList.length, sibHl, event.key === 'ArrowDown' ? 1 : -1);
+    renderSiblings();
+    $('sibs').querySelector('.hl')?.scrollIntoView({ block: 'nearest' });
+    return true;
+  }
+  if (event.key === 'Enter') {
+    openSibling(sibHl);
+    return true;
+  }
+  if (/^[1-9]$/.test(event.key) && sibList[Number(event.key) - 1]) {
+    openSibling(Number(event.key) - 1);
+    return true;
+  }
+  return false;
 }
 function onKeyUp(event) {
   if (!isEscape(event)) return;
