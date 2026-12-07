@@ -40,3 +40,5 @@ export function formatTime(mtime: number): string;
 export function formatAgo(mtime: number, now?: number): string;
 export function isExternalMediaDisconnected(payload: unknown): boolean;
 export function isDocId(id: string): boolean;
+
+export function escapeTarget(open: { palette: boolean; siblings: boolean; info: boolean }): 'palette' | 'siblings' | 'info' | null;

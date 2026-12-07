@@ -23,6 +23,7 @@ import {
   refsFor,
   siblingsOf,
   titleOf,
+  escapeTarget,
 } from '../src/viewer-model.js';
 
 const NAMESPACES = [{ prefix: 'ABC-', directory: 'Issues', kind: 'issue' as const }];
@@ -268,4 +269,12 @@ test('入れ子の置き場（Archive/Issues）の箱も一覧に載り、URLで
   setNamespaces([{ prefix: 'ABC-', directory: 'Archive/Link', kind: 'issue' }]);
   assert.throws(() => resolveServedFile({ engineeringRoot: engineering, id: 'ABC-9', relativeFile: 'a.html' }));
   setNamespaces(NAMESPACES);
+});
+
+test('画面：Escは開いているものを1回で閉じる（一覧→同じ箱の資料→iの窓の順に1つずつ）', () => {
+  assert.equal(escapeTarget({ palette: true, siblings: false, info: false }), 'palette');
+  assert.equal(escapeTarget({ palette: false, siblings: true, info: false }), 'siblings');
+  assert.equal(escapeTarget({ palette: false, siblings: false, info: true }), 'info');
+  assert.equal(escapeTarget({ palette: true, siblings: true, info: true }), 'palette');
+  assert.equal(escapeTarget({ palette: false, siblings: false, info: false }), null);
 });

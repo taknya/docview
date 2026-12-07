@@ -167,6 +167,14 @@ export function searchBoxes(boxes, query, maxFiles = 3) {
   return rows;
 }
 
+/** Escで閉じるもの。一覧→同じ箱の資料→iの窓の順に、開いているものを1つだけ。無ければnull */
+export function escapeTarget({ palette, siblings, info }) {
+  if (palette) return 'palette';
+  if (siblings) return 'siblings';
+  if (info) return 'info';
+  return null;
+}
+
 /** 並びの中で、今の位置から`delta`だけ動いた先。端で止まる */
 export function stepIndex(length, current, delta) {
   if (length === 0) return 0;
