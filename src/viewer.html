@@ -710,10 +710,22 @@ window.addEventListener('keydown', onKey, true);
 window.addEventListener('keyup', onKeyUp, true);
 // 検索欄の焦点が、一覧の外へ移ったら閉じる（keydownもkeyupも届かないときの最後の受け口。一覧の中を押している最中は除く）
 let pressingPalette = false;
+let pressTimer = 0;
+const releasePress = () => {
+  clearTimeout(pressTimer);
+  pressingPalette = false;
+};
 $('pal').addEventListener('pointerdown', () => {
   pressingPalette = true;
-  setTimeout(() => (pressingPalette = false), 0);
+  clearTimeout(pressTimer);
+  // iOSはblurがclickより先に来て、keyboardが引っ込むまで数百msかかるので、click・cancelが来なくても600msで戻す
+  pressTimer = setTimeout(releasePress, 600);
 });
+$('pal').addEventListener('pointercancel', releasePress);
+// click（行の動作）が済んだあとに戻す
+$('pal').addEventListener('click', () => setTimeout(releasePress, 0));
+// 検索欄以外を押しても検索欄の焦点を外さない（外れるとiOSはkeyboardを畳み、行が動いてclickが外れる）
+$('list').addEventListener('mousedown', (event) => event.preventDefault());
 $('query').addEventListener('blur', (event) => {
   if (!paletteOpen() || pressingPalette || !document.hasFocus()) return;
   if (event.relatedTarget && $('pal').contains(event.relatedTarget)) return;
