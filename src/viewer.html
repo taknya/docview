@@ -224,6 +224,7 @@ function renderBar() {
   const siblings = siblingsOf(entries, current);
   $('sibbtn').hidden = siblings.length < 2;
   $('sibbtn').textContent = `同じ箱の資料 ${siblings.length} ▾`;
+  $('sibbtn').title = '同じ箱の資料（⌘J）';
   if ($('sibbtn').hidden) siblingMenu(false);
   if (!subject) {
     infoPop(false);
@@ -667,6 +668,10 @@ function onKey(event) {
   if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
     event.preventDefault();
     palette(!paletteOpen());
+  } else if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'j') {
+    // ⌘J：同じ箱の資料の一覧を開閉（ボタンを押したのと同じ）。Chromeの既定（ダウンロード）は止める。探す窓の中・ボタンが隠れているときは何もしない
+    event.preventDefault();
+    if (!paletteOpen() && !$('sibbtn').hidden) siblingMenu(!siblingMenuOpen());
   } else if (siblingMenuOpen() && !paletteOpen() && !typing && !event.metaKey && !event.ctrlKey && !event.altKey && !event.isComposing && siblingKey(event)) {
     event.preventDefault();
     event.stopPropagation();
