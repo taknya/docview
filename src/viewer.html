@@ -622,6 +622,17 @@ async function openFromHash() {
 }
 window.addEventListener('hashchange', () => openFromHash());
 // ⌘K・/・Esc。資料はiframeの中なので、本文を押すと焦点が移る。iframeを読み込むたびに、中のdocumentにも同じ受け口を付ける
+function closeByEscape() {
+  const target = escapeTarget({ palette: paletteOpen(), siblings: siblingMenuOpen(), info: infoOpen() });
+  if (!target) return false;
+  if (target === 'palette') palette(false);
+  else if (target === 'siblings') siblingMenu(false);
+  else infoPop(false);
+  return true;
+}
+const isEscape = (event) => event.key === 'Escape' || event.code === 'Escape';
+// 拡張機能（Vimiumなど）が入力欄のEscを先に受けてkeydownを止めても閉じるよう、keyupでも閉じる。keydownで閉じたものは数えない
+let escapeDown = false;
 function onKey(event) {
   const target = event.target;
   const typing = target?.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target?.tagName);
@@ -631,22 +642,38 @@ function onKey(event) {
   } else if (event.key === '/' && !event.metaKey && !event.ctrlKey && !event.altKey && !typing) {
     event.preventDefault();
     palette(true);
-  } else if (event.key === 'Escape' || event.code === 'Escape') {
+  } else if (isEscape(event)) {
     // 日本語の変換中（isComposing・keyCode 229）でも、開いているものを1回で閉じる（入力中の文字は捨てる）
-    const target = escapeTarget({ palette: paletteOpen(), siblings: siblingMenuOpen(), info: infoOpen() });
-    if (!target) return;
-    event.preventDefault();
-    event.stopPropagation();
-    if (target === 'palette') palette(false);
-    else if (target === 'siblings') siblingMenu(false);
-    else infoPop(false);
+    escapeDown = true;
+    if (closeByEscape()) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
   }
 }
+function onKeyUp(event) {
+  if (!isEscape(event)) return;
+  if (escapeDown) escapeDown = false;
+  else closeByEscape();
+}
 // captureで付ける：資料の中のscriptがEscを止めても、閉じられるように
-document.addEventListener('keydown', onKey, true);
+window.addEventListener('keydown', onKey, true);
+window.addEventListener('keyup', onKeyUp, true);
+// 検索欄の焦点が、一覧の外へ移ったら閉じる（keydownもkeyupも届かないときの最後の受け口。一覧の中を押している最中は除く）
+let pressingPalette = false;
+$('pal').addEventListener('pointerdown', () => {
+  pressingPalette = true;
+  setTimeout(() => (pressingPalette = false), 0);
+});
+$('query').addEventListener('blur', (event) => {
+  if (!paletteOpen() || pressingPalette || !document.hasFocus()) return;
+  if (event.relatedTarget && $('pal').contains(event.relatedTarget)) return;
+  palette(false);
+});
 $('frame').addEventListener('load', () => {
   try {
     $('frame').contentDocument?.addEventListener('keydown', onKey, true);
+    $('frame').contentDocument?.addEventListener('keyup', onKeyUp, true);
     $('frame').contentDocument?.addEventListener('click', onOutsidePress);
   } catch {
     /* 別のoriginの頁へ移ったときは、付けられない */
