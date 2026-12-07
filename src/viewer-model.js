@@ -1,7 +1,7 @@
 // Docviewのビューアの、画面に依らない部分（探す・route・未読・表示の整形）。
 // ブラウザがそのまま読む（`/__viewer/model.js`）ので、標準のJavaScriptだけで書く。型は`viewer-model.d.ts`。
 
-/** @typedef {{ id: string, file: string, mtime: number, title?: string, issueTitle?: string, kind?: 'doc', refs?: string[] }} Entry */
+/** @typedef {{ id: string, file: string, mtime: number, title?: string, issueTitle?: string, kind?: 'doc', refs?: string[], boxTitle?: string }} Entry */
 
 /** 識別子の接頭辞とLinear連携。サーバーの設定（`/__viewer/ids.json`）を、ビューアが起動時に`configureIds`で渡す */
 let issuePrefix = '';
@@ -12,9 +12,17 @@ export function configureIds(ids) {
   linear = ids.linear === true;
 }
 
-/** 資料の箱は`<id>`、旧の資料は`<id>/<file>`が、選択のkey（未読の記録もこれ） */
+/** 箱の表紙（資料の箱の`index.html`）か */
+const isCover = (entry) => entry.kind === 'doc' && entry.file === 'index.html';
+
+/** 資料の箱の表紙は`<id>`、それ以外（箱の中の別の資料・旧）は`<id>/<file>`が、選択のkey（未読の記録もこれ） */
 export function entryKey(entry) {
-  return entry.kind === 'doc' ? entry.id : `${entry.id}/${entry.file}`;
+  return isCover(entry) ? entry.id : `${entry.id}/${entry.file}`;
+}
+
+/** .mdか（読める形に変換して出す資料） */
+export function isMarkdown(entry) {
+  return /\.md$/i.test(entry.file);
 }
 
 /** 配信するURLのpath。fileの各区切りをencodeする */
@@ -22,11 +30,9 @@ export function routeFor(entry) {
   return `/${[entry.id, ...entry.file.split('/')].map(encodeURIComponent).join('/')}`;
 }
 
-/** 選択をURLのhashにしたもの。資料は`#<id>`、旧は`#SOL-N/ファイル名` */
+/** 選択をURLのhashにしたもの。資料の表紙は`#<id>`、箱の中の別の資料と旧は`#<id>/ファイル名` */
 export function hashFor(entry) {
-  return entry.kind === 'doc'
-    ? `#${encodeURIComponent(entry.id)}`
-    : `#${routeFor(entry).slice(1)}`;
+  return isCover(entry) ? `#${encodeURIComponent(entry.id)}` : `#${routeFor(entry).slice(1)}`;
 }
 
 /** URLのhashから選択のkeyを取り出す。選択が無ければnull */
@@ -54,15 +60,16 @@ export function latestEntry(entries) {
   return latest;
 }
 
-/** 関係する仕事。資料の箱は`docview:ref`、旧は自分のid */
+/** 関係する仕事。資料の箱は箱の`index.html`の`docview:ref`（箱の全資料に付く）、旧は自分のid */
 export function refsOf(entry) {
   return entry.kind === 'doc' ? (entry.refs ?? []) : [entry.id];
 }
 
-/** 題。無ければ、資料はid、旧はファイル名にissueの題を添える（spec.htmlが何本もあっても区別できるように） */
+/** 題。無ければ、資料の表紙はid、箱の中の別の資料はファイル名、旧はファイル名にissueの題を添える（spec.htmlが何本もあっても区別できるように） */
 export function titleOf(entry) {
   if (entry.title) return entry.title;
-  if (entry.kind === 'doc') return entry.id;
+  if (isCover(entry)) return entry.id;
+  if (entry.kind === 'doc') return entry.file;
   return entry.issueTitle ? `${entry.file} — ${entry.issueTitle}` : entry.file;
 }
 
@@ -80,27 +87,54 @@ export function linearUrl(ref) {
 }
 
 /**
- * 一覧の1行は「箱」。資料の箱（Reports/<id>）は`index.html`、旧の箱（SOL-N）は直下のHTMLをまとめる。
- * 題は、資料は`<title>`、旧はissueの題（無ければ、HTMLが1本ならその題、複数ならid）。新しい順
+ * 一覧の1行。資料の箱（Reports/<id>）は、直下の資料（.html・.md）1本が1行（箱では束ねない）で、
+ * 2行目に箱の題を出す。旧の箱（SOL-N）は従来どおり、直下のHTMLをまとめて1行。新しい順
  */
 export function boxesOf(entries) {
   const byId = new Map();
+  const rows = [];
   for (const entry of entries) {
+    if (entry.kind === 'doc') {
+      rows.push({
+        id: entry.id,
+        kind: 'doc',
+        title: titleOf(entry),
+        boxTitle: entry.boxTitle ?? entry.id,
+        refs: refsOf(entry),
+        mtime: entry.mtime,
+        files: [entry],
+      });
+      continue;
+    }
     const files = byId.get(entry.id) ?? [];
     files.push(entry);
     byId.set(entry.id, files);
   }
-  return [...byId]
-    .map(([id, files]) => {
-      files.sort((a, b) => b.mtime - a.mtime || a.file.localeCompare(b.file));
-      const first = files[0];
-      const doc = first.kind === 'doc';
-      const title = doc
-        ? titleOf(first)
-        : (files.find((file) => file.issueTitle)?.issueTitle ?? (files.length === 1 ? titleOf(first) : id));
-      return { id, kind: doc ? 'doc' : 'old', title, refs: refsOf(first), mtime: first.mtime, files };
-    })
-    .sort((a, b) => b.mtime - a.mtime || a.id.localeCompare(b.id));
+  for (const [id, files] of byId) {
+    files.sort((a, b) => b.mtime - a.mtime || a.file.localeCompare(b.file));
+    const first = files[0];
+    const title = files.find((file) => file.issueTitle)?.issueTitle ?? (files.length === 1 ? titleOf(first) : id);
+    rows.push({ id, kind: 'old', title, refs: refsOf(first), mtime: first.mtime, files });
+  }
+  return rows.sort(
+    (a, b) => b.mtime - a.mtime || a.id.localeCompare(b.id) || a.files[0].file.localeCompare(b.files[0].file),
+  );
+}
+
+/** 同じ箱の資料（箱の直下）を、更新の新しい順に。資料の箱だけ（旧は空） */
+export function siblingsOf(entries, entry) {
+  if (!entry || entry.kind !== 'doc') return [];
+  return entries
+    .filter((other) => other.kind === 'doc' && other.id === entry.id)
+    .sort((a, b) => b.mtime - a.mtime || a.file.localeCompare(b.file));
+}
+
+/** 資料の関係する仕事。箱の表紙より先に開いた資料など、自分に無いときは、箱の`index.html`のもの */
+export function refsFor(entries, entry) {
+  if (entry.kind === 'doc' && !entry.refs?.length) {
+    return entries.find((other) => other.kind === 'doc' && other.id === entry.id && other.file === 'index.html')?.refs ?? [];
+  }
+  return refsOf(entry);
 }
 
 /** 箱の中のファイルの表示名。題が無ければファイル名 */
@@ -116,7 +150,9 @@ export function searchBoxes(boxes, query, maxFiles = 3) {
   const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const rows = [];
   for (const box of boxes) {
-    const boxText = [box.title, box.id, ...box.refs].join(' ').toLowerCase();
+    const boxText = [box.title, box.boxTitle ?? '', box.id, ...box.refs, ...(box.kind === 'doc' ? [box.files[0].file] : [])]
+      .join(' ')
+      .toLowerCase();
     if (words.every((word) => boxText.includes(word))) {
       rows.push({ box, files: [] });
       continue;

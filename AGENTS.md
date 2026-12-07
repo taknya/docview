@@ -33,11 +33,12 @@
 
 ## 資料
 
-新しい資料は`docview new`で`<engineeringRoot>/Reports/<id>/`に作る（`namespaces`には書かない、docview自身の置き場。名前を変える前の根にある旧`Docs/`も読み、`Reports/`が無い間は`Docs/`に作る）。一覧は`index.html`の`<title>`と`docview:ref`・箱の中の最新の更新時刻を毎回読み、serverに状態を持たせない。未読はbrowserだけが覚える。
+新しい資料は`docview new`で`<engineeringRoot>/Reports/<id>/`に作る（`namespaces`には書かない、docview自身の置き場。名前を変える前の根にある旧`Docs/`も読み、`Reports/`が無い間は`Docs/`に作る）。箱の直下の`.html`と`.md`が1本ずつ一覧の1行になる（サブフォルダの中は部品なので出さない。更新時刻は資料ごと、題はHTMLの`<title>`・`.md`の最初の`#`見出し）。関係の札（`docview:ref`）と箱の題は`index.html`のものを箱の全資料に付ける。一覧は毎回読み、serverに状態を持たせない。未読はbrowserだけが覚える（資料ごと）。`.md`はserverがHTMLに変換して出す。
 
 ## 開発
 
 - 検査は`npm install`の後に`npm run typecheck`と`npm test`（`test/`は、資料を作る・一覧に載る・URLを返す・画面の探す/未読という、ユーザーから見た動きだけを守る）。
 - 配るのは`v*`のtagで、GitHub ActionsがReleaseを作る（`docview_<版>.tar.gz`）。使う側は`mise.toml`の`"github:taknya/docview"`で版を固定する。
 - 常駐はlaunchd（`src/launchd.ts`・`src/supervision.ts`）。`docview service install`でserver・checkを`~/Library/LaunchAgents/`に登録する。tunnelのjobは`docview publish`で作り、`unpublish`で消す（公開中のときだけ再起動後に戻る）。launchdの操作は`launchctl bootstrap`/`bootout`/`kickstart`/`print`だけを使う。
-- `src/runtime-server.ts`・`path-policy.ts`・`index-scan.ts`・`scan-service.ts`・`scan-worker.ts`・`issue-titles.ts`は、常駐serverとして単独で動くので、node標準module以外をimportしない（`service.ts`の`RUNTIME_FILES`）。
+- `src/runtime-server.ts`・`path-policy.ts`・`index-scan.ts`・`scan-service.ts`・`scan-worker.ts`・`issue-titles.ts`・`markdown.ts`は、常駐serverとして単独で動くので、node標準module以外をimportしない（`service.ts`の`RUNTIME_FILES`）。
+- `src/marked.js`は`marked`（MIT）のESM版をそのまま置いたもの（runtimeはnode_modulesを持たないので取り込む）。直すときは版を上げて丸ごと置き換え、`.map`の参照行は消す。

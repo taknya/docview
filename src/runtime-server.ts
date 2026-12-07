@@ -2,11 +2,14 @@
 // 単独で動く。copyされるのは`RUNTIME_FILES`（service.ts）のfileだけなので、ほかのmoduleをimportしない。
 
 import { createReadStream, readFileSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import http from 'node:http';
+import path from 'node:path';
 import { pipeline } from 'node:stream';
 
 import type { IllustrationEntry } from './index-scan.ts';
 import { createIssueTitles, linearTitleSource } from './issue-titles.ts';
+import { markdownPage } from './markdown.ts';
 import {
   type DataRoots,
   dataFileFromRequestUrl,
@@ -308,7 +311,49 @@ async function sendResolved(
     }
     return;
   }
+  if (resolved.extension === '.md') {
+    void sendMarkdown(request, response, resolved);
+    return;
+  }
   sendFile(request, response, resolved);
+}
+
+/** .mdは大きさの上限を超えるものは変換しない（読める形にするのは文書だけ） */
+const MARKDOWN_MAX_BYTES = 2 * 1024 * 1024;
+
+/** .mdを読める形（HTML）にして返す。Driveのオンラインのみのfileは、読めるまで上限まで読み直す */
+async function sendMarkdown(
+  request: http.IncomingMessage,
+  response: http.ServerResponse,
+  file: { absolutePath: string; size: number },
+): Promise<void> {
+  if (file.size > MARKDOWN_MAX_BYTES) return unavailable(response, 'Markdown is too large', 413);
+  const deadline = Date.now() + FIRST_READ_TIMEOUT_MS;
+  let source: string | null = null;
+  for (let tries = 1; source === null; tries += 1) {
+    if (response.destroyed) return;
+    try {
+      source = await readFile(file.absolutePath, 'utf8');
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === 'ETIMEDOUT' && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, READ_RETRY_MS));
+        continue;
+      }
+      if (code === 'ENOENT') return notFound(response);
+      logEvent({ type: 'read-failed', code, tries, file: file.absolutePath });
+      return unavailable(response, `Cannot read file: ${code ?? 'unknown'}`, code === 'ETIMEDOUT' ? 504 : 503);
+    }
+  }
+  if (response.destroyed) return;
+  const body = Buffer.from(markdownPage(source, path.basename(file.absolutePath, '.md')));
+  response.writeHead(200, {
+    'content-type': 'text/html; charset=utf-8',
+    'content-length': body.length,
+    'cache-control': 'no-store',
+    'x-content-type-options': 'nosniff',
+  });
+  response.end(request.method === 'HEAD' ? undefined : body);
 }
 
 /** 最初の1回の読みを待つ上限。Driveのオンラインのみのfileは、読みの間に手元へダウンロードされる */

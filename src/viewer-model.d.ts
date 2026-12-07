@@ -6,9 +6,11 @@ export interface Entry {
   issueTitle?: string;
   kind?: 'doc';
   refs?: string[];
+  boxTitle?: string;
 }
 export function configureIds(ids: { issuePrefix?: string; linear?: boolean }): void;
 export function entryKey(entry: Entry): string;
+export function isMarkdown(entry: Entry): boolean;
 export function routeFor(entry: Entry): string;
 export function hashFor(entry: Entry): string;
 export function keyFromHash(hash: string): string | null;
@@ -21,11 +23,15 @@ export interface Box {
   id: string;
   kind: 'doc' | 'old';
   title: string;
+  /** 資料の箱の行だけ：箱の題 */
+  boxTitle?: string;
   refs: string[];
   mtime: number;
   files: Entry[];
 }
 export function boxesOf(entries: readonly Entry[]): Box[];
+export function siblingsOf(entries: readonly Entry[], entry: Entry | null): Entry[];
+export function refsFor(entries: readonly Entry[], entry: Entry): string[];
 export function fileLabel(entry: Entry): string;
 export function searchBoxes(boxes: readonly Box[], query: string, maxFiles?: number): { box: Box; files: Entry[] }[];
 export function stepIndex(length: number, current: number, delta: number): number;

@@ -5,7 +5,13 @@ import { lstatSync, readdirSync, realpathSync } from 'node:fs';
 import { open } from 'node:fs/promises';
 import path from 'node:path';
 
-import { isHtmlExtension, isServableName, servedNamespaces } from './path-policy.ts';
+import { markdownTitle } from './markdown.ts';
+import {
+  isHtmlExtension,
+  isMarkdownExtension,
+  isServableName,
+  servedNamespaces,
+} from './path-policy.ts';
 
 export interface IllustrationEntry {
   id: string;
@@ -15,9 +21,13 @@ export interface IllustrationEntry {
   mtime: number;
   /** HTMLの`<title>`。旧の箱は直近に更新したものだけ読む */
   title?: string;
-  /** 資料の箱（Reports）だけ：`docview:ref`の値（関係する仕事）と、箱であること */
+  /**
+   * 資料の箱（Reports）だけ：箱であること。箱の直下の資料（.html・.md）1本が1つの要素になり、
+   * `refs`（`docview:ref`の値＝関係する仕事）と`boxTitle`（箱の題）は箱の`index.html`のもの
+   */
   kind?: 'doc';
   refs?: string[];
+  boxTitle?: string;
 }
 
 /** 題名を同時に読むfileの数 */
@@ -25,6 +35,8 @@ const TITLE_CONCURRENCY = 4;
 /** 題名を読む範囲。共有ドライブの古いfileは開くたびに取り寄せて1個1秒以上かかるので、直近のものに絞る */
 const TITLE_WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
 const TITLE_READ_BYTES = 4096;
+/** .mdは、先頭の見出しまでに前書きが入ることがあるので多めに読む */
+const MARKDOWN_READ_BYTES = 16384;
 const TITLE_PATTERN = /<title[^>]*>([\s\S]*?)<\/title>/i;
 const ENTITIES: Record<string, string> = {
   '&amp;': '&',
@@ -49,9 +61,12 @@ async function readHead(absolutePath: string): Promise<Head> {
   let handle;
   try {
     handle = await open(absolutePath, 'r');
-    const buffer = Buffer.alloc(TITLE_READ_BYTES);
-    const { bytesRead } = await handle.read(buffer, 0, TITLE_READ_BYTES, 0);
+    const markdown = isMarkdownExtension(path.extname(absolutePath).toLowerCase());
+    const size = markdown ? MARKDOWN_READ_BYTES : TITLE_READ_BYTES;
+    const buffer = Buffer.alloc(size);
+    const { bytesRead } = await handle.read(buffer, 0, size, 0);
     const head = buffer.subarray(0, bytesRead).toString('utf8');
+    if (markdown) return { title: markdownTitle(head), refs: [] };
     const title = decode(TITLE_PATTERN.exec(head)?.[1] ?? '').replace(/\s+/g, ' ').trim();
     const refs: string[] = [];
     for (const [tag] of head.matchAll(/<meta\b[^>]*>/gi)) {
@@ -66,28 +81,6 @@ async function readHead(absolutePath: string): Promise<Head> {
   } finally {
     await handle?.close();
   }
-}
-
-/** 箱の中の、配ってよいfileの最新の更新時刻（epoch ms）。fileが無ければ0 */
-function newestMtime(directory: string): number {
-  let newest = 0;
-  let children;
-  try {
-    children = readdirSync(directory, { withFileTypes: true });
-  } catch {
-    return 0;
-  }
-  for (const child of children) {
-    if (!isServableName(child.name) || child.isSymbolicLink()) continue;
-    const absolute = path.join(directory, child.name);
-    try {
-      if (child.isDirectory()) newest = Math.max(newest, newestMtime(absolute));
-      else if (child.isFile()) newest = Math.max(newest, Math.floor(lstatSync(absolute).mtimeMs));
-    } catch {
-      /* 読めないfileは飛ばす */
-    }
-  }
-  return newest;
 }
 
 function* htmlFiles(
@@ -108,6 +101,23 @@ function* htmlFiles(
     if (child.isDirectory()) continue;
     else if (child.isFile() && isHtmlExtension(path.extname(child.name).toLowerCase())) {
       yield { file: relative, absolute };
+    }
+  }
+}
+
+/** 資料の箱の直下の資料（.html・.md）。サブフォルダの中は部品なので出さない */
+function* docFiles(directory: string): Generator<{ file: string; absolute: string }> {
+  let children;
+  try {
+    children = readdirSync(directory, { withFileTypes: true });
+  } catch {
+    return;
+  }
+  for (const child of children) {
+    if (!isServableName(child.name) || child.isSymbolicLink() || !child.isFile()) continue;
+    const extension = path.extname(child.name).toLowerCase();
+    if (isHtmlExtension(extension) || isMarkdownExtension(extension)) {
+      yield { file: child.name, absolute: path.join(directory, child.name) };
     }
   }
 }
@@ -192,7 +202,7 @@ export function createIllustrationIndex({
           if (stats.isSymbolicLink() || !stats.isDirectory()) continue;
           if (namespace.kind === 'doc') {
             if (seenDocs.has(id)) continue;
-            // 資料の箱：題・関係は`index.html`、更新時刻は箱の中でいちばん新しいfile
+            // 資料の箱：直下の資料1本が1つの要素。箱の題・関係は`index.html`、更新時刻は資料ごと
             const index = path.join(idDirectory, 'index.html');
             let indexStats;
             try {
@@ -202,16 +212,28 @@ export function createIllustrationIndex({
             }
             if (indexStats.isSymbolicLink() || !indexStats.isFile()) continue;
             seenDocs.add(id);
-            const mtime = newestMtime(idDirectory) || Math.floor(indexStats.mtimeMs);
-            const head = wanted(index, `${indexStats.mtimeMs}:${indexStats.size}`, true);
-            entries.push({
-              id,
-              file: 'index.html',
-              mtime,
-              kind: 'doc',
-              ...(head?.title ? { title: head.title } : {}),
-              ...(head?.refs.length ? { refs: head.refs } : {}),
-            });
+            const indexHead = wanted(index, `${indexStats.mtimeMs}:${indexStats.size}`, true);
+            for (const { file, absolute } of docFiles(idDirectory)) {
+              let fileStats;
+              try {
+                fileStats = lstatSync(absolute);
+              } catch {
+                continue;
+              }
+              const head =
+                file === 'index.html'
+                  ? indexHead
+                  : wanted(absolute, `${fileStats.mtimeMs}:${fileStats.size}`);
+              entries.push({
+                id,
+                file,
+                mtime: Math.floor(fileStats.mtimeMs),
+                kind: 'doc',
+                ...(head?.title ? { title: head.title } : {}),
+                ...(indexHead?.title ? { boxTitle: indexHead.title } : {}),
+                ...(indexHead?.refs.length ? { refs: indexHead.refs } : {}),
+              });
+            }
             continue;
           }
           for (const { file, absolute } of htmlFiles(idDirectory, '')) {

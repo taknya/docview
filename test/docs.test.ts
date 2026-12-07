@@ -7,6 +7,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 
 import { createIllustrationIndex } from '../src/index-scan.ts';
+import { markdownPage, markdownTitle } from '../src/markdown.ts';
 import { createDoc, generateDocId } from '../src/new-doc.ts';
 import { resolveServedFile, setNamespaces } from '../src/path-policy.ts';
 import { runCli } from '../src/program.ts';
@@ -18,6 +19,9 @@ import {
   linearUrl,
   boxesOf,
   searchBoxes,
+  entryKey,
+  refsFor,
+  siblingsOf,
   titleOf,
 } from '../src/viewer-model.js';
 
@@ -85,17 +89,28 @@ test('docview resolve <id>：資料のURLを返す', async () => {
   assert.equal(JSON.parse(out).viewerUrl, `http://localhost:41783/#${made.id}`);
 });
 
-test('一覧：資料の箱は題・関係・箱の中の最新時刻で載り、旧の箱もそのまま載る', async () => {
+test('一覧：資料の箱は直下の.html・.mdが1本ずつ、資料ごとの更新時刻・題・箱の題・関係で載る。サブフォルダと旧の箱は従来どおり', async () => {
   const { engineering } = workspace();
   setNamespaces(NAMESPACES);
-  const doc = createDoc({ engineeringRoot: engineering, title: '新しい資料', refs: ['item:518'] });
-  const old = new Date('2026-01-01T00:00:00Z');
-  utimesSync(path.join(doc.dir, 'index.html'), old, old);
+  const doc = createDoc({ engineeringRoot: engineering, title: '箱の題', refs: ['item:518'] });
+  const at = (file: string, iso: string) => {
+    const time = new Date(iso);
+    utimesSync(path.join(doc.dir, file), time, time);
+    return time.getTime();
+  };
+  const indexTime = at('index.html', '2026-01-01T00:00:00Z');
+  writeFileSync(path.join(doc.dir, 'second.html'), '<title>2本目</title>');
+  const secondTime = at('second.html', '2026-03-01T00:00:00Z');
+  writeFileSync(path.join(doc.dir, 'notes.md'), '前書き\n\n# 調べたこと\n\n本文');
+  const notesTime = at('notes.md', '2026-02-01T00:00:00Z');
+  writeFileSync(path.join(doc.dir, 'plain.md'), '見出しのないメモ');
+  at('plain.md', '2026-02-15T00:00:00Z');
   writeFileSync(path.join(doc.dir, 'fig.png'), 'x');
-  const latest = new Date('2026-02-01T00:00:00Z');
-  utimesSync(path.join(doc.dir, 'fig.png'), latest, latest);
+  mkdirSync(path.join(doc.dir, 'parts'));
+  writeFileSync(path.join(doc.dir, 'parts', 'part.html'), '<title>部品</title>');
   mkdirSync(path.join(engineering, 'Issues', 'ABC-7'), { recursive: true });
   writeFileSync(path.join(engineering, 'Issues', 'ABC-7', 'a.html'), '<title>旧の資料</title>');
+  writeFileSync(path.join(engineering, 'Issues', 'ABC-7', 'n.md'), '# 旧のmd');
   mkdirSync(path.join(engineering, 'Issues', 'ABC-7', 'render'));
   writeFileSync(path.join(engineering, 'Issues', 'ABC-7', 'render', 'part.html'), '<p>部品</p>');
 
@@ -103,14 +118,23 @@ test('一覧：資料の箱は題・関係・箱の中の最新時刻で載り�
   index.list();
   await index.settled();
   const entries = index.list();
-  const found = entries.find((entry) => entry.id === doc.id);
-  assert.equal(found?.kind, 'doc');
-  assert.equal(found?.title, '新しい資料');
-  assert.deepEqual(found?.refs, ['item:518']);
-  assert.equal(found?.mtime, latest.getTime());
-  assert.equal(entries.find((entry) => entry.id === 'ABC-7')?.title, '旧の資料');
-  // サブフォルダの中（部品）は一覧に載らない
-  assert.equal(entries.filter((entry) => entry.id === 'ABC-7').length, 1);
+  const mine = entries.filter((entry) => entry.id === doc.id);
+  // 資料ごとの更新時刻の新しい順。サブフォルダの中・画像は載らない
+  assert.deepEqual(mine.map((entry) => [entry.file, entry.mtime]), [
+    ['second.html', secondTime],
+    ['plain.md', new Date('2026-02-15T00:00:00Z').getTime()],
+    ['notes.md', notesTime],
+    ['index.html', indexTime],
+  ]);
+  // 題：HTMLは<title>、.mdは最初の#見出し（無ければ題なし＝画面でファイル名）。箱の題・関係は全資料に付く
+  assert.deepEqual(mine.map((entry) => entry.title), ['2本目', undefined, '調べたこと', '箱の題']);
+  for (const entry of mine) {
+    assert.equal(entry.kind, 'doc');
+    assert.equal(entry.boxTitle, '箱の題');
+    assert.deepEqual(entry.refs, ['item:518']);
+  }
+  // 旧の箱はHTMLだけ・サブフォルダなしのまま
+  assert.deepEqual(entries.filter((entry) => entry.id === 'ABC-7').map((entry) => [entry.file, entry.title]), [['a.html', '旧の資料']]);
 });
 
 test('画面：新旧の資料を題・ID・関係で探せて、#idでも旧の#ID/ファイルでも開け、更新で未読になる', () => {
@@ -142,6 +166,55 @@ test('画面：新旧の資料を題・ID・関係で探せて、#idでも旧の
   assert.equal(isUnread(entries[0], { k7m2qx: 3000 }, 0), false);
   assert.equal(isUnread(entries[0], { k7m2qx: 2000 }, 0), true);
   assert.equal(isUnread(entries[0], {}, 3000), false);
+});
+
+test('画面：資料の箱は資料1本が1行（更新順）で、#idと#id/ファイルで開け、未読は資料ごと。同じ箱の資料は新しい順', () => {
+  const box = { kind: 'doc' as const, boxTitle: '箱の題', refs: ['item:630'] };
+  const entries = [
+    { id: 'k7m2qx', file: 'index.html', mtime: 1000, title: '箱の題', ...box },
+    { id: 'k7m2qx', file: 'a.md', mtime: 3000, title: '調べたこと', ...box },
+    { id: 'k7m2qx', file: 'b.html', mtime: 2000, ...box },
+    { id: 'zz9zz9', file: 'index.html', mtime: 2500, title: '別の箱', kind: 'doc' as const, boxTitle: '別の箱' },
+  ];
+  const rows = boxesOf(entries);
+  assert.deepEqual(rows.map((row) => [row.id, row.title, row.boxTitle]), [
+    ['k7m2qx', '調べたこと', '箱の題'],
+    ['zz9zz9', '別の箱', '別の箱'],
+    ['k7m2qx', 'b.html', '箱の題'],
+    ['k7m2qx', '箱の題', '箱の題'],
+  ]);
+  assert.deepEqual(siblingsOf(entries, entries[0]).map((entry) => entry.file), ['a.md', 'b.html', 'index.html']);
+  assert.deepEqual(siblingsOf(entries, { id: 'ABC-7', file: 'a.html', mtime: 1 }), []);
+  assert.equal(hashFor(entries[0]), '#k7m2qx');
+  assert.equal(hashFor(entries[1]), '#k7m2qx/a.md');
+  assert.equal(findEntry(entries, 'k7m2qx'), entries[0]);
+  assert.equal(findEntry(entries, 'k7m2qx/a.md'), entries[1]);
+  // 札（関係する仕事）は箱の表紙のものを全資料に。自分に無いときも表紙から引く
+  assert.deepEqual(refsFor(entries, { id: 'k7m2qx', file: 'c.md', mtime: 0, kind: 'doc' }), ['item:630']);
+  // 未読は資料ごと
+  const seen = { [entryKey(entries[0])]: 1000, [entryKey(entries[1])]: 3000 };
+  assert.equal(isUnread(entries[0], seen, 0), false);
+  assert.equal(isUnread(entries[2], seen, 0), true);
+  // 探す：箱の題・ファイル名でも当たる
+  assert.deepEqual(searchBoxes(rows, 'k7m2qx a.md').map((row) => row.box.title), ['調べたこと']);
+  assert.equal(searchBoxes(rows, '箱の題').length, 3);
+});
+
+test('.md：読める形のHTMLに変換して配れ、題は最初の#見出し（コードの囲みの中は除く）', () => {
+  const { engineering } = workspace();
+  setNamespaces(NAMESPACES);
+  const doc = createDoc({ engineeringRoot: engineering, title: 't' });
+  writeFileSync(path.join(doc.dir, 'n.md'), '# 題\n');
+  const served = resolveServedFile({ engineeringRoot: engineering, id: doc.id, relativeFile: 'n.md' });
+  assert.equal(served.extension, '.md');
+  assert.equal(markdownTitle('```\n# コード\n```\n\n## 小\n# 本当の題 #\n'), '本当の題');
+  assert.equal(markdownTitle('見出しなし'), undefined);
+  const page = markdownPage('# 題 & "x"\n\n- 一\n- 二\n\n| a | b |\n|---|---|\n| 1 | 2 |\n', 'n');
+  assert.match(page, /<title>題 &amp; &quot;x&quot;<\/title>/);
+  assert.match(page, /<h1>題 &amp; &quot;x&quot;<\/h1>/);
+  assert.match(page, /<li>一<\/li>/);
+  assert.match(page, /<table>/);
+  assert.match(markdownPage('見出しなし', 'n'), /<title>n<\/title>/);
 });
 
 test('旧のDocsだけの根では、Docsに作り、Docsの箱も一覧と解決に載る。Reportsができたら、そちらに作る', async () => {
