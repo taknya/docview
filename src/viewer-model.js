@@ -46,10 +46,19 @@ export function keyFromHash(hash) {
   }
 }
 
-/** keyの資料（`<id>`または`<id>/<file>`）。旧の箱のid（`#SOL-12`）だけのときはnull（箱として開く） */
+/**
+ * keyの資料（`<id>`または`<id>/<file>`）。`<id>`だけで、箱に`index.html`が無いときは、箱の直下で更新が最新の1本。
+ * 旧の箱のid（`#SOL-12`）だけのときはnull（箱として開く）
+ */
 export function findEntry(entries, key) {
   if (!key) return null;
-  return entries.find((entry) => entryKey(entry) === key) ?? null;
+  const exact = entries.find((entry) => entryKey(entry) === key);
+  if (exact || key.includes('/')) return exact ?? null;
+  let latest = null;
+  for (const entry of entries) {
+    if (entry.kind === 'doc' && entry.id === key && (!latest || entry.mtime > latest.mtime)) latest = entry;
+  }
+  return latest;
 }
 
 export function latestEntry(entries) {
@@ -60,7 +69,7 @@ export function latestEntry(entries) {
   return latest;
 }
 
-/** 関係する仕事。資料の箱は箱の`index.html`の`docview:ref`（箱の全資料に付く）、旧は自分のid */
+/** 関係する仕事。資料の箱は箱の`index.html`の`docview:ref`（箱の全資料に付く。`index.html`が無い箱は資料自身の`docview:ref`）、旧は自分のid */
 export function refsOf(entry) {
   return entry.kind === 'doc' ? (entry.refs ?? []) : [entry.id];
 }

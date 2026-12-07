@@ -1,4 +1,4 @@
-// `docview new`：資料の箱（`<根>/Reports/<id>/`。名前を変える前の根は`Docs`）を作り、index.htmlの雛形を置く。
+// `docview new`：資料の箱（`<根>/Reports/<id>/`。名前を変える前の根は`Docs`）を作り、`<page>.html`の雛形を置く（index.htmlは作らない）。
 // IDは暗号の乱数で作り、箱を「無いときだけ作る」（mkdirがEEXISTなら作り直す）ので、数える所も、serverも要らない。
 
 import { randomBytes } from 'node:crypto';
@@ -9,6 +9,7 @@ import {
   DOC_ID_ALPHABET,
   DOC_ID_LENGTH,
   DOCS_DIRECTORY,
+  isServableName,
   LEGACY_DOCS_DIRECTORY,
 } from './path-policy.ts';
 
@@ -55,19 +56,34 @@ function docsDirectory(engineeringRoot: string): string {
   return path.join(engineeringRoot, legacyOnly ? LEGACY_DOCS_DIRECTORY : DOCS_DIRECTORY);
 }
 
+/** `--page`の名前を、箱の直下のファイル名（`<名前>.html`）にする。拡張子`.html`は付けても付けなくてもよい */
+export function pageFileName(page: string | undefined): string {
+  const name = (page ?? '').trim().replace(/\.html?$/i, '');
+  if (!name) {
+    throw new Error('--page is required（資料の名前を付ける。例：--page 2-no-index）');
+  }
+  if (/[\\/]/.test(name) || !isServableName(`${name}.html`)) {
+    throw new Error(`--page is invalid: ${page}（/・\\・先頭の.は使えない）`);
+  }
+  return `${name}.html`;
+}
+
 export function createDoc({
   engineeringRoot,
   title,
+  page,
   refs = [],
   idSource = generateDocId,
 }: {
   engineeringRoot: string;
   title: string;
+  page: string;
   refs?: readonly string[];
   idSource?: () => string;
-}): { id: string; dir: string } {
+}): { id: string; dir: string; file: string } {
   const cleanTitle = title.replace(/\s+/g, ' ').trim();
   if (!cleanTitle) throw new Error('--title is required');
+  const file = pageFileName(page);
   const cleanRefs = refs.map((ref) => ref.replace(/\s+/g, ' ').trim()).filter(Boolean);
   const docs = docsDirectory(engineeringRoot);
   mkdirSync(docs, { recursive: true });
@@ -80,8 +96,8 @@ export function createDoc({
       if ((error as NodeJS.ErrnoException).code === 'EEXIST') continue;
       throw error;
     }
-    writeFileSync(path.join(dir, 'index.html'), docTemplate(cleanTitle, cleanRefs), { flag: 'wx' });
-    return { id, dir };
+    writeFileSync(path.join(dir, file), docTemplate(cleanTitle, cleanRefs), { flag: 'wx' });
+    return { id, dir, file };
   }
   throw new Error('資料のIDを作れませんでした（箱が重なり続けました）');
 }

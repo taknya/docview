@@ -1,7 +1,7 @@
 // ユーザーから見た動きを守るtest：資料を作る・一覧に載る・URLを返す・画面の探す/未読。
 
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, realpathSync, readFileSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, readFileSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -58,15 +58,17 @@ test('IDは6文字のCrockford Base32の小文字（i・l・o・uを含まない
   for (let index = 0; index < 500; index += 1) assert.match(generateDocId(), /^[0-9a-hjkmnp-tv-z]{6}$/);
 });
 
-test('docview new：箱とindex.htmlを作り、id・dir・urlを返す。題と関係は標準のHTMLで書く', async () => {
+test('docview new：箱と<名前>.htmlを作り（index.htmlは作らない）、id・dir・urlを返す。題と関係は標準のHTMLで書く', async () => {
   const { engineering, env } = workspace();
-  const { code, out } = await cli(env, 'new', '--title', 'A & <B>', '--ref', 'item:518', '--ref', 'ABC-1', '--json');
+  const { code, out } = await cli(env, 'new', '--title', 'A & <B>', '--page', '2-no-index', '--ref', 'item:518', '--ref', 'ABC-1', '--json');
   assert.equal(code, 0);
   const result = JSON.parse(out);
   assert.match(result.id, /^[0-9a-hjkmnp-tv-z]{6}$/);
   assert.equal(result.dir, path.join(engineering, 'Reports', result.id));
   assert.equal(result.url, `http://localhost:41783/#${result.id}`);
-  const html = readFileSync(path.join(result.dir, 'index.html'), 'utf8');
+  const html = readFileSync(path.join(result.dir, '2-no-index.html'), 'utf8');
+  assert.equal(existsSync(path.join(result.dir, 'index.html')), false);
+  assert.equal(result.file, '2-no-index.html');
   assert.match(html, /<title>A &amp; &lt;B&gt;<\/title>/);
   assert.match(html, /<meta name="docview:ref" content="item:518">/);
   assert.match(html, /<meta name="docview:ref" content="ABC-1">/);
@@ -76,24 +78,71 @@ test('同時に作ってもIDは重ならない（既にある箱は作り直す
   const { engineering } = workspace();
   const queue = ['aaaaaa', 'aaaaaa', 'bbbbbb'];
   const next = () => queue.shift() as string;
-  const first = createDoc({ engineeringRoot: engineering, title: '1', idSource: next });
-  const second = createDoc({ engineeringRoot: engineering, title: '2', idSource: next });
+  const first = createDoc({ engineeringRoot: engineering, title: '1', page: 'one', idSource: next });
+  const second = createDoc({ engineeringRoot: engineering, title: '2', page: 'two', idSource: next });
   assert.deepEqual([first.id, second.id], ['aaaaaa', 'bbbbbb']);
-  assert.match(readFileSync(path.join(first.dir, 'index.html'), 'utf8'), /<title>1<\/title>/);
+  assert.match(readFileSync(path.join(first.dir, 'one.html'), 'utf8'), /<title>1<\/title>/);
 });
 
 test('docview resolve <id>：資料のURLを返す', async () => {
   const { env } = workspace();
-  const made = JSON.parse((await cli(env, 'new', '--title', 't', '--json')).out);
+  const made = JSON.parse((await cli(env, 'new', '--title', 't', '--page', 'spec', '--json')).out);
   const { code, out } = await cli(env, 'resolve', made.id);
   assert.equal(code, 0);
-  assert.equal(JSON.parse(out).viewerUrl, `http://localhost:41783/#${made.id}`);
+  // index.htmlの無い箱は、直下で更新が最新の1本
+  assert.equal(JSON.parse(out).viewerUrl, `http://localhost:41783/#${made.id}/spec.html`);
+  writeFileSync(path.join(made.dir, 'index.html'), '<title>表紙</title>');
+  assert.equal(JSON.parse((await cli(env, 'resolve', made.id)).out).viewerUrl, `http://localhost:41783/#${made.id}`);
+});
+
+test('docview new：--pageが無いとエラーで名前を求め、箱も作らない。名前に/や先頭の.は使えない', async () => {
+  const { engineering, env } = workspace();
+  const missing = await cli(env, 'new', '--title', '題');
+  assert.notEqual(missing.code, 0);
+  for (const page of ['a/b', '.hidden', '  ']) {
+    const bad = await cli(env, 'new', '--title', '題', '--page', page);
+    assert.notEqual(bad.code, 0, page);
+  }
+  assert.equal(existsSync(path.join(engineering, 'Reports')), false);
+  const ok = JSON.parse((await cli(env, 'new', '--title', '題', '--page', 'a-v2.html', '--json')).out);
+  assert.equal(ok.file, 'a-v2.html');
+});
+
+test('index.htmlの無い箱：一覧に載り、関係（docview:ref）は各ページ自身のものがそのページに付き、#IDは更新が最新の1本を開く', async () => {
+  const { engineering } = workspace();
+  setNamespaces(NAMESPACES);
+  const doc = createDoc({ engineeringRoot: engineering, title: '図', page: 'diagram', refs: ['item:664'] });
+  const other = path.join(doc.dir, 'notes.md');
+  writeFileSync(other, '# メモ\n');
+  const second = path.join(doc.dir, 'diagram-v2.html');
+  writeFileSync(second, '<title>図 v2</title><meta name="docview:ref" content="ABC-3">');
+  utimesSync(path.join(doc.dir, 'diagram.html'), new Date('2026-01-01T00:00:00Z'), new Date('2026-01-01T00:00:00Z'));
+  utimesSync(other, new Date('2026-01-02T00:00:00Z'), new Date('2026-01-02T00:00:00Z'));
+  utimesSync(second, new Date('2026-01-03T00:00:00Z'), new Date('2026-01-03T00:00:00Z'));
+  const index = createIllustrationIndex({ engineeringRoot: engineering });
+  index.list();
+  await index.settled();
+  const entries = index.list().filter((entry) => entry.id === doc.id);
+  assert.deepEqual(entries.map((entry) => entry.file).sort(), ['diagram-v2.html', 'diagram.html', 'notes.md']);
+  const byFile = (file: string) => entries.find((entry) => entry.file === file);
+  assert.deepEqual(byFile('diagram.html')?.refs, ['item:664']);
+  assert.deepEqual(byFile('diagram-v2.html')?.refs, ['ABC-3']);
+  assert.equal(byFile('notes.md')?.refs, undefined);
+  assert.equal(byFile('diagram.html')?.boxTitle, undefined);
+  // #ID（ページ名なし）：index.htmlが無ければ更新が最新の1本。index.htmlがあればこれまでどおりindex.html
+  assert.equal(findEntry(entries, doc.id)?.file, 'diagram-v2.html');
+  assert.equal(findEntry(entries, `${doc.id}/notes.md`)?.file, 'notes.md');
+  assert.equal(findEntry(entries, 'zzzzzz'), null);
+  const withIndex = [{ id: doc.id, file: 'index.html', mtime: 1, kind: 'doc' as const }, ...entries];
+  assert.equal(findEntry(withIndex, doc.id)?.file, 'index.html');
+  // ref：自分に無いページは、index.htmlが無ければ空
+  assert.deepEqual(refsFor(entries, byFile('notes.md') as never), []);
 });
 
 test('一覧：資料の箱は直下の.html・.mdが1本ずつ、資料ごとの更新時刻・題・箱の題・関係で載る。サブフォルダと旧の箱は従来どおり', async () => {
   const { engineering } = workspace();
   setNamespaces(NAMESPACES);
-  const doc = createDoc({ engineeringRoot: engineering, title: '箱の題', refs: ['item:518'] });
+  const doc = createDoc({ engineeringRoot: engineering, title: '箱の題', page: 'index', refs: ['item:518'] });
   const at = (file: string, iso: string) => {
     const time = new Date(iso);
     utimesSync(path.join(doc.dir, file), time, time);
@@ -204,7 +253,7 @@ test('画面：資料の箱は資料1本が1行（更新順）で、#idと#id/�
 test('.md：読める形のHTMLに変換して配れ、題は最初の#見出し（コードの囲みの中は除く）', () => {
   const { engineering } = workspace();
   setNamespaces(NAMESPACES);
-  const doc = createDoc({ engineeringRoot: engineering, title: 't' });
+  const doc = createDoc({ engineeringRoot: engineering, title: 't', page: 'index' });
   writeFileSync(path.join(doc.dir, 'n.md'), '# 題\n');
   const served = resolveServedFile({ engineeringRoot: engineering, id: doc.id, relativeFile: 'n.md' });
   assert.equal(served.extension, '.md');
@@ -222,13 +271,13 @@ test('旧のDocsだけの根では、Docsに作り、Docsの箱も一覧と解�
   const { engineering, env } = workspace();
   mkdirSync(path.join(engineering, 'Docs', 'aaaaaa'), { recursive: true });
   writeFileSync(path.join(engineering, 'Docs', 'aaaaaa', 'index.html'), '<title>旧名の資料</title>');
-  const before = JSON.parse((await cli(env, 'new', '--title', 'a', '--json')).out);
+  const before = JSON.parse((await cli(env, 'new', '--title', 'a', '--page', 'a', '--json')).out);
   assert.equal(before.dir, path.join(engineering, 'Docs', before.id));
   assert.equal(JSON.parse((await cli(env, 'resolve', 'aaaaaa')).out).viewerUrl, 'http://localhost:41783/#aaaaaa');
 
   mkdirSync(path.join(engineering, 'Reports', 'aaaaaa'), { recursive: true });
   writeFileSync(path.join(engineering, 'Reports', 'aaaaaa', 'index.html'), '<title>新名の資料</title>');
-  const after = JSON.parse((await cli(env, 'new', '--title', 'b', '--json')).out);
+  const after = JSON.parse((await cli(env, 'new', '--title', 'b', '--page', 'b', '--json')).out);
   assert.equal(after.dir, path.join(engineering, 'Reports', after.id));
 
   setNamespaces(NAMESPACES);
