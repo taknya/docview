@@ -105,8 +105,9 @@ export function buildProgram(context: DocviewContext): Command {
 
   program
     .command('new')
-    .description('資料の箱（Reports/<id>/）を作り、index.htmlの雛形を置く。id・dir・urlを返す（serverが止まっていても作れる）')
+    .description('資料の箱（Reports/<id>/）を作り、`<page>.html`の雛形を置く（index.htmlは作らない）。id・dir・file・urlを返す（serverが止まっていても作れる）')
     .requiredOption('--title <title>', '資料の題（`<title>`）')
+    .requiredOption('--page <page>', '資料の名前（`<名前>.html`になる。意味のある名前。index不可）')
     .option('--ref <ref>', '関係する仕事（item:518・ABC-12など。何度でも）', collect, [] as string[])
     .option('--json', 'JSONで返す', false)
     .action((options: Options) => {
@@ -115,6 +116,7 @@ export function buildProgram(context: DocviewContext): Command {
       const created = createDoc({
         engineeringRoot: config.engineeringRoot,
         title: String(options.title),
+        page: String(options.page),
         refs: options.ref as string[],
       });
       const url = `http://${config.urlHost}:${config.port}/#${created.id}`;
@@ -135,7 +137,7 @@ export function buildProgram(context: DocviewContext): Command {
       const resolved = resolveDocviewFile({
         settings: state,
         id,
-        file: isDocId(id) ? 'index.html' : requireOption(options, 'file'),
+        ...(isDocId(id) ? {} : { file: requireOption(options, 'file') }),
       });
       output('resolve', {
         ...resolved,

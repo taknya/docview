@@ -20,6 +20,7 @@ import {
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
+import { createIllustrationIndex } from './index-scan.ts';
 import {
   assertProcessIdentity,
   inspectProcess,
@@ -191,14 +192,24 @@ export function resolveDocviewFile({
 }: {
   settings: Settings;
   id: string;
-  file: string;
+  /** 資料の箱（6文字のID）で省略すると、`index.html`があればそれ、無ければ箱の直下で更新が最新の1本 */
+  file?: string;
 }): ResolvedDocviewFile {
   const config = loadDocviewConfig(settings);
+  let relativeFile = file ?? 'index.html';
+  if (file === undefined && isDocId(id)) {
+    const files = createIllustrationIndex({ engineeringRoot: config.engineeringRoot })
+      .list()
+      .filter((entry) => entry.kind === 'doc' && entry.id === id);
+    if (files.length > 0 && !files.some((entry) => entry.file === 'index.html')) {
+      relativeFile = files.reduce((latest, entry) => (entry.mtime > latest.mtime ? entry : latest)).file;
+    }
+  }
   const resolved = resolveServedFile({
     engineeringRoot: config.engineeringRoot,
     id,
-    relativeFile: file,
-    htmlOnly: true,
+    relativeFile,
+    htmlOnly: file !== undefined || !/\.md$/i.test(relativeFile),
   });
   const route = routeForServedFile(id, resolved.relativeFile);
   const viewerHash = hashFor({

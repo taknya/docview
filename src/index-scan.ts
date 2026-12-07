@@ -23,7 +23,8 @@ export interface IllustrationEntry {
   title?: string;
   /**
    * 資料の箱（Reports）だけ：箱であること。箱の直下の資料（.html・.md）1本が1つの要素になり、
-   * `refs`（`docview:ref`の値＝関係する仕事）と`boxTitle`（箱の題）は箱の`index.html`のもの
+   * `refs`（`docview:ref`の値＝関係する仕事）と`boxTitle`（箱の題）は箱の`index.html`のもの。
+   * `index.html`が無い箱は、`refs`は各資料自身の`docview:ref`、`boxTitle`は無し
    */
   kind?: 'doc';
   refs?: string[];
@@ -202,18 +203,22 @@ export function createIllustrationIndex({
           if (stats.isSymbolicLink() || !stats.isDirectory()) continue;
           if (namespace.kind === 'doc') {
             if (seenDocs.has(id)) continue;
-            // 資料の箱：直下の資料1本が1つの要素。箱の題・関係は`index.html`、更新時刻は資料ごと
-            const index = path.join(idDirectory, 'index.html');
-            let indexStats;
-            try {
-              indexStats = lstatSync(index);
-            } catch {
-              continue;
-            }
-            if (indexStats.isSymbolicLink() || !indexStats.isFile()) continue;
+            // 資料の箱：直下の資料1本が1つの要素。更新時刻は資料ごと。
+            // 箱の題・関係は`index.html`があればそのもの（箱の全資料に付く）。無ければ、各資料自身の`docview:ref`
+            const files = [...docFiles(idDirectory)];
+            if (files.length === 0) continue;
             seenDocs.add(id);
-            const indexHead = wanted(index, `${indexStats.mtimeMs}:${indexStats.size}`, true);
-            for (const { file, absolute } of docFiles(idDirectory)) {
+            const index = files.find((candidate) => candidate.file === 'index.html');
+            let indexHead: Head | undefined;
+            if (index) {
+              try {
+                const indexStats = lstatSync(index.absolute);
+                indexHead = wanted(index.absolute, `${indexStats.mtimeMs}:${indexStats.size}`, true);
+              } catch {
+                // 読めないindex.htmlは無いものとして扱う
+              }
+            }
+            for (const { file, absolute } of files) {
               let fileStats;
               try {
                 fileStats = lstatSync(absolute);
@@ -224,6 +229,7 @@ export function createIllustrationIndex({
                 file === 'index.html'
                   ? indexHead
                   : wanted(absolute, `${fileStats.mtimeMs}:${fileStats.size}`);
+              const refs = index ? indexHead?.refs : head?.refs;
               entries.push({
                 id,
                 file,
@@ -231,7 +237,7 @@ export function createIllustrationIndex({
                 kind: 'doc',
                 ...(head?.title ? { title: head.title } : {}),
                 ...(indexHead?.title ? { boxTitle: indexHead.title } : {}),
-                ...(indexHead?.refs.length ? { refs: indexHead.refs } : {}),
+                ...(refs?.length ? { refs } : {}),
               });
             }
             continue;
