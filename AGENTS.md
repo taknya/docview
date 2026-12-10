@@ -33,7 +33,7 @@
 
 ## 資料
 
-新しい資料は`docview new`で`<engineeringRoot>/Reports/<id>/`に作る（`namespaces`には書かない、docview自身の置き場。名前を変える前の根にある旧`Docs/`も読み、`Reports/`が無い間は`Docs/`に作る）。箱の直下の`.html`と`.md`が1本ずつ一覧の1行になる（サブフォルダの中は部品なので出さない。更新時刻は資料ごと、題はHTMLの`<title>`・`.md`の最初の`#`見出し）。関係の札（`docview:ref`）と箱の題は、箱に`index.html`があればそのものを箱の全資料に付け、無ければ各ページ自身の`docview:ref`をそのページに付ける（`docview new`は`--page`必須で`index.html`を作らない。`#ID`は`index.html`が無ければ直下で更新が最新の1本を開く）。一覧は毎回読み、serverに状態を持たせない。未読はbrowserだけが覚える（資料ごと）。`.md`はserverがHTMLに変換して出す。
+新しい資料は`docview new`で`<engineeringRoot>/Reports/<id>/`に作る（`namespaces`には書かない、docview自身の置き場。名前を変える前の根にある旧`Docs/`も読み、`Reports/`が無い間は`Docs/`に作る）。箱の直下の`.html`と`.md`が資料ごとに一覧の1行になる（名前の末尾の`-v2`と頭の番号だけが違うものは版としてまとめ、最新の版だけを出す。サブフォルダの中は部品なので出さない。更新時刻は資料ごと、題はHTMLの`<title>`・`.md`の最初の`#`見出し）。関係の札（`docview:ref`）と箱の題は、箱に`index.html`があればそのものを箱の全資料に付け、無ければ各ページ自身の`docview:ref`をそのページに付ける（`docview new`は`--page`必須で`index.html`を作らない。`#ID`は`index.html`が無ければ直下で更新が最新の1本を開く）。一覧は毎回読み、serverに状態を持たせない。未読はbrowserだけが覚える（資料ごと）。`.md`はserverがHTMLに変換して出す。
 
 ## 開発
 
