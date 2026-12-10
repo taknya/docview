@@ -96,25 +96,69 @@ export function linearUrl(ref) {
 }
 
 /**
- * 一覧の1行。資料の箱（Reports/<id>）は、直下の資料（.html・.md）1本が1行（箱では束ねない）で、
+ * ファイル名を、版をまとめる名前と版の番号に分ける。末尾の`-v2`（重なった`-v7-v2`も）と頭の番号（`7-`）を取る。
+ * 取ると名前が空になるときは取らない。番号なしはv1
+ */
+function versionName(file) {
+  const dot = file.lastIndexOf('.');
+  let stem = file.slice(0, dot);
+  const numbers = [];
+  for (let found; (found = /^(.+)-v(\d+)$/.exec(stem)); stem = found[1]) numbers.unshift(Number(found[2]));
+  stem = stem.replace(/^\d+-(?=.)/, '');
+  return { name: `${stem}${file.slice(dot).toLowerCase()}`, numbers: numbers.length ? numbers : [1] };
+}
+
+/** 版の表示（`v7-v2`。番号なしは`v1`） */
+export function versionLabel(entry) {
+  return versionName(entry.file).numbers.map((number) => `v${number}`).join('-');
+}
+
+/** 版の新しい順。番号の大きいほう（v7 < v7-v2 < v8）、同じなら更新の新しいほう */
+function compareVersions(a, b) {
+  const x = versionName(a.file).numbers;
+  const y = versionName(b.file).numbers;
+  for (let index = 0; index < Math.max(x.length, y.length); index += 1) {
+    const diff = (y[index] ?? 0) - (x[index] ?? 0);
+    if (diff !== 0) return diff;
+  }
+  return b.mtime - a.mtime || a.file.localeCompare(b.file);
+}
+
+/** 資料の箱の直下のファイルを、版をまとめた資料にする。`versions`は版の新しい順で、`entry`が最新の版 */
+function documentsOf(entries) {
+  const groups = new Map();
+  for (const entry of entries) {
+    const key = `${entry.id}/${versionName(entry.file).name}`;
+    const versions = groups.get(key);
+    if (versions) versions.push(entry);
+    else groups.set(key, [entry]);
+  }
+  return [...groups].map(([key, versions]) => {
+    versions.sort(compareVersions);
+    return { key, entry: versions[0], versions };
+  });
+}
+
+/**
+ * 一覧の1行。資料の箱（Reports/<id>）は、直下の資料（.html・.md）1つが1行（版があれば最新の版だけ。箱では束ねない）で、
  * 2行目はID・更新時刻だけ（箱の題は出さない。探すときの当たりには使う）。旧の箱（SOL-N）は従来どおり、直下のHTMLをまとめて1行。新しい順
  */
 export function boxesOf(entries) {
   const byId = new Map();
   const rows = [];
+  for (const { entry } of documentsOf(entries.filter((other) => other.kind === 'doc'))) {
+    rows.push({
+      id: entry.id,
+      kind: 'doc',
+      title: titleOf(entry),
+      boxTitle: entry.boxTitle ?? entry.id,
+      refs: refsOf(entry),
+      mtime: entry.mtime,
+      files: [entry],
+    });
+  }
   for (const entry of entries) {
-    if (entry.kind === 'doc') {
-      rows.push({
-        id: entry.id,
-        kind: 'doc',
-        title: titleOf(entry),
-        boxTitle: entry.boxTitle ?? entry.id,
-        refs: refsOf(entry),
-        mtime: entry.mtime,
-        files: [entry],
-      });
-      continue;
-    }
+    if (entry.kind === 'doc') continue;
     const files = byId.get(entry.id) ?? [];
     files.push(entry);
     byId.set(entry.id, files);
@@ -130,12 +174,12 @@ export function boxesOf(entries) {
   );
 }
 
-/** 同じ箱の資料（箱の直下）を、更新の新しい順に。資料の箱だけ（旧は空） */
+/** 同じ箱の資料（箱の直下。版はまとめる）を、最新の版の更新が新しい順に。資料の箱だけ（旧は空） */
 export function siblingsOf(entries, entry) {
   if (!entry || entry.kind !== 'doc') return [];
-  return entries
-    .filter((other) => other.kind === 'doc' && other.id === entry.id)
-    .sort((a, b) => b.mtime - a.mtime || a.file.localeCompare(b.file));
+  return documentsOf(entries.filter((other) => other.kind === 'doc' && other.id === entry.id)).sort(
+    (a, b) => b.entry.mtime - a.entry.mtime || a.entry.file.localeCompare(b.entry.file),
+  );
 }
 
 /** 資料の関係する仕事。箱の表紙より先に開いた資料など、自分に無いときは、箱の`index.html`のもの */

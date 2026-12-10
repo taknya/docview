@@ -42,6 +42,15 @@ a.ref:hover{background:var(--bar-hover);text-decoration:underline}
 .row .num{flex:none;width:14px;text-align:right;color:var(--mut);font-size:12px;font-variant-numeric:tabular-nums;margin-top:1px}
 .row.here{background:var(--sel);border-left-color:var(--acc)}
 .row .now{font-size:11px;color:var(--acc);font-weight:700;margin-left:6px;white-space:nowrap}
+.sibs .row .body{flex:1}
+.vers{flex:none;align-self:center;font-size:12px;border:1px solid var(--line);border-radius:6px;padding:2px 8px;background:var(--rail);color:var(--acc);font-weight:700;cursor:pointer;white-space:nowrap}
+.vers:hover{background:var(--hover)}
+.row.ver{padding-left:48px;background:var(--rail);color:var(--mut);justify-content:space-between;align-items:center;font-size:12px}
+.row.ver:hover{background:var(--hover)}
+.row.ver.hl,.row.ver.here{background:var(--sel)}
+.row.ver.unread .t{color:var(--fg)}
+.oldver{background:var(--flag);border-color:var(--flag);color:var(--onflag);font-weight:700}
+.oldver:hover{background:var(--flag);filter:brightness(1.08)}
 .tag{font-size:10px;border:1px solid var(--line);border-radius:4px;padding:0 4px;color:var(--mut);flex:none}
 .hdd{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:7px 12px;background:var(--waitbg);border-bottom:1px solid var(--line);border-left:4px solid var(--wait);font-size:13px}
 .hdd[hidden]{display:none}
@@ -89,6 +98,7 @@ iframe[hidden]{display:none}
 <button class="find" id="find" type="button" title="探す" aria-label="探す">🔍 <span class="kbd">⌘K</span> <span class="badge" id="unread" title="未読の資料の数"></span></button>
 <div class="grow"></div>
 <button class="btn" id="boxbtn" type="button" title="この箱の資料の一覧へ" hidden>箱の一覧</button>
+<button class="btn oldver" id="oldbtn" type="button" title="前の版を開いています。押すと最新の版を開きます" hidden></button>
 <button class="btn" id="sibbtn" type="button" aria-haspopup="listbox" aria-expanded="false" hidden></button>
 <button class="btn round" id="infobtn" type="button" title="この資料の情報" aria-label="この資料の情報" aria-haspopup="dialog" aria-expanded="false" hidden>i</button>
 <a class="btn" id="open" target="_blank" rel="noopener" title="資料だけを新しいタブで開く" aria-label="資料だけを新しいタブで開く" hidden>↗</a>
@@ -112,7 +122,7 @@ iframe[hidden]{display:none}
 </div>
 <div class="toast" id="toast" role="status"></div>
 <script type="module">
-import { boxesOf, configureIds, entryKey, fileLabel, findEntry, formatAgo, formatTime, hashFor, isDocId, isExternalMediaDisconnected, isMarkdown, isUnread, keyFromHash, latestEntry, linearUrl, refsFor, routeFor, searchBoxes, siblingsOf, stepIndex, escapeTarget, titleOf } from '/__viewer/model.js?v=__VERSION__';
+import { boxesOf, configureIds, entryKey, fileLabel, findEntry, formatAgo, formatTime, hashFor, isDocId, isExternalMediaDisconnected, isMarkdown, isUnread, keyFromHash, latestEntry, linearUrl, refsFor, routeFor, searchBoxes, siblingsOf, stepIndex, escapeTarget, titleOf, versionLabel } from '/__viewer/model.js?v=__VERSION__';
 
 const ids = await (await fetch('/__viewer/ids.json', { cache: 'no-store' })).json();
 configureIds(ids);
@@ -222,8 +232,20 @@ function renderBar() {
   $('open').hidden = current === null;
   $('boxbtn').hidden = !(current && box && box.kind === 'old' && box.files.length > 1);
   const siblings = siblingsOf(entries, current);
-  $('sibbtn').hidden = siblings.length < 2;
-  $('sibbtn').textContent = `同じ箱の資料 ${siblings.length} ▾`;
+  const opened = documentHere(siblings);
+  const older = opened && entryKey(opened.entry) !== entryKey(current);
+  $('oldbtn').hidden = !older;
+  if (older) {
+    // 狭い画面では、帯が2段にならないように「→ 最新へ」を省く
+    const action = text('\u00a0→ 最新へ');
+    action.className = 'hide-sm';
+    $('oldbtn').replaceChildren(`前の版 ${versionLabel(current)}`, action);
+  }
+  // 版だけの箱（資料は1つ）でも、前の版へ移れるように出す
+  $('sibbtn').hidden = siblings.reduce((sum, doc) => sum + doc.versions.length, 0) < 2;
+  const prefix = text('同じ箱の');
+  prefix.className = 'hide-sm';
+  $('sibbtn').replaceChildren(prefix, `資料 ${siblings.length} ▾`);
   $('sibbtn').title = '同じ箱の資料（⌘J）';
   if ($('sibbtn').hidden) siblingMenu(false);
   if (!subject) {
@@ -354,50 +376,102 @@ function renderList() {
   host.querySelector('.hl')?.scrollIntoView({ block: 'nearest' });
 }
 
-// 開いた資料の帯：同じ箱の資料（箱の直下）を、更新の新しい順に出して、選ぶと開く
+const isHere = (entry) => Boolean(current) && entryKey(entry) === entryKey(current);
+/** 開いている資料（どの版を開いていても） */
+const documentHere = (documents) => documents.find((doc) => doc.versions.some(isHere)) ?? null;
+
+// 開いた資料の帯：同じ箱の資料（箱の直下）を、更新の新しい順に1資料1行で出して、選ぶと開く。前の版は「版 N」を押したときだけ
 function renderSiblings() {
   const host = $('sibs');
   host.replaceChildren();
-  sibList = siblingsOf(entries, current);
-  sibList.forEach((entry, index) => {
-    const here = current && entryKey(entry) === entryKey(current);
-    const row = document.createElement('div');
-    row.className = `row${unreadOf(entry) && !here ? ' unread' : ''}${here ? ' here' : ''}${index === sibHl ? ' hl' : ''}`;
-    row.setAttribute('role', 'option');
-    if (index === sibHl) row.setAttribute('aria-selected', 'true');
-    const num = document.createElement('span');
-    num.className = 'num';
-    num.textContent = index < 9 ? String(index + 1) : '';
-    const dot = document.createElement('i');
-    dot.className = 'dot';
-    const body = document.createElement('div');
-    body.className = 'body';
-    const name = document.createElement('div');
-    name.className = 't';
-    name.textContent = titleOf(entry);
-    if (here) {
-      const now = document.createElement('span');
-      now.className = 'now';
-      now.textContent = '← 今';
-      name.append(now);
+  sibList = [];
+  siblingsOf(entries, current).forEach((doc, number) => {
+    const open = sibOpen.has(doc.key);
+    sibList.push({ doc, entry: doc.entry, number: number + 1 });
+    if (open) for (const entry of doc.versions.slice(1)) sibList.push({ doc, entry, older: true });
+  });
+  sibHl = Math.min(sibHl, Math.max(0, sibList.length - 1));
+  sibList.forEach((item, index) => {
+    const row = item.older ? versionRow(item) : documentRow(item);
+    if (index === sibHl) {
+      row.classList.add('hl');
+      row.setAttribute('aria-selected', 'true');
     }
-    const meta = document.createElement('div');
-    meta.className = 'meta';
-    if (isMarkdown(entry)) meta.append(mdTag());
-    meta.append(text(entry.file), '·', text(formatAgo(entry.mtime)));
-    body.append(name, meta);
-    row.append(num, dot, body);
+    row.setAttribute('role', 'option');
     row.addEventListener('click', () => openSibling(index));
     host.append(row);
   });
 }
+function nowMark(value) {
+  const now = document.createElement('span');
+  now.className = 'now';
+  now.textContent = value;
+  return now;
+}
+function documentRow({ doc, entry, number }) {
+  const here = isHere(entry);
+  const olderHere = doc.versions.slice(1).find(isHere);
+  const row = document.createElement('div');
+  row.className = `row${unreadOf(entry) && !here ? ' unread' : ''}${here || olderHere ? ' here' : ''}`;
+  const num = document.createElement('span');
+  num.className = 'num';
+  num.textContent = number <= 9 ? String(number) : '';
+  const dot = document.createElement('i');
+  dot.className = 'dot';
+  const body = document.createElement('div');
+  body.className = 'body';
+  const name = document.createElement('div');
+  name.className = 't';
+  name.textContent = titleOf(entry);
+  if (here) name.append(nowMark('← 今'));
+  else if (olderHere) name.append(nowMark(`← 今は前の版 ${versionLabel(olderHere)}`));
+  const meta = document.createElement('div');
+  meta.className = 'meta';
+  if (isMarkdown(entry)) meta.append(mdTag());
+  meta.append(text(entry.file), '·', text(formatAgo(entry.mtime)));
+  body.append(name, meta);
+  row.append(num, dot, body);
+  if (doc.versions.length > 1) {
+    const toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'vers';
+    toggle.textContent = `版 ${doc.versions.length} ${sibOpen.has(doc.key) ? '▾' : '▸'}`;
+    toggle.setAttribute('aria-expanded', String(sibOpen.has(doc.key)));
+    toggle.addEventListener('click', (event) => {
+      // 描き直すとこのボタンは画面から外れるので、「外を押した」扱いにしない
+      event.stopPropagation();
+      sibHl = sibList.findIndex((item) => item.doc.key === doc.key);
+      showVersions(doc.key, !sibOpen.has(doc.key));
+    });
+    row.append(toggle);
+  }
+  return row;
+}
+function versionRow({ entry }) {
+  const here = isHere(entry);
+  const row = document.createElement('div');
+  row.className = `row ver${unreadOf(entry) && !here ? ' unread' : ''}${here ? ' here' : ''}`;
+  row.title = entry.file;
+  const name = document.createElement('span');
+  name.className = 't';
+  name.textContent = versionLabel(entry);
+  if (here) name.append(nowMark('← 今'));
+  row.append(name, text(formatTime(entry.mtime)));
+  return row;
+}
+function showVersions(key, on) {
+  if (on) sibOpen.add(key);
+  else sibOpen.delete(key);
+  renderSiblings();
+}
 let sibList = [];
 let sibHl = 0;
+const sibOpen = new Set();
 function openSibling(index) {
-  const entry = sibList[index];
+  const entry = sibList[index]?.entry;
   if (!entry) return;
   siblingMenu(false);
-  if (!current || entryKey(entry) !== entryKey(current)) select(entry);
+  if (!isHere(entry)) select(entry);
 }
 // 窓の幅に関わらず、ボタンの真下に付ける（右端をボタンにそろえ、足りなければ左右8pxを残して広げる）
 function placePop(pop, button) {
@@ -428,7 +502,10 @@ function siblingMenu(on) {
   $('sibs').hidden = !on;
   $('sibbtn').setAttribute('aria-expanded', String(on));
   if (on) {
-    sibHl = Math.max(0, siblingsOf(entries, current).findIndex((entry) => current && entryKey(entry) === entryKey(current)));
+    // 開くたびに前の版は閉じた状態から。前の版を開いているときは、その資料の行を選ぶ
+    sibOpen.clear();
+    const documents = siblingsOf(entries, current);
+    sibHl = Math.max(0, documents.indexOf(documentHere(documents)));
     renderSiblings();
     placePops();
     $('sibs').querySelector('.hl')?.scrollIntoView({ block: 'nearest' });
@@ -599,6 +676,10 @@ function onOutsidePress(event) {
   if (infoOpen() && !event.target?.closest?.('#info, #infobtn')) infoPop(false);
 }
 document.addEventListener('click', onOutsidePress);
+$('oldbtn').addEventListener('click', () => {
+  const latest = documentHere(siblingsOf(entries, current))?.entry;
+  if (latest) select(latest);
+});
 $('boxbtn').addEventListener('click', () => current && showBox(current.id));
 // 作ったばかりの資料は、一覧に載るまで時間がかかる。載っていなくても、箱があれば直接開く
 async function probeDoc(key) {
@@ -682,7 +763,7 @@ function onKey(event) {
     }
   }
 }
-// 同じ箱の資料の一覧が開いているとき：↑↓で選ぶ・Enterで開く・1〜9でその番号へ。使ったら true
+// 同じ箱の資料の一覧が開いているとき：↑↓で選ぶ・→←で前の版を開閉・Enterで開く・1〜9でその番号の資料へ。使ったら true
 function siblingKey(event) {
   if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
     sibHl = stepIndex(sibList.length, sibHl, event.key === 'ArrowDown' ? 1 : -1);
@@ -690,12 +771,20 @@ function siblingKey(event) {
     $('sibs').querySelector('.hl')?.scrollIntoView({ block: 'nearest' });
     return true;
   }
+  if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
+    const doc = sibList[sibHl]?.doc;
+    if (!doc || doc.versions.length < 2) return false;
+    sibHl = sibList.findIndex((item) => item.doc.key === doc.key);
+    showVersions(doc.key, event.key === 'ArrowRight');
+    return true;
+  }
   if (event.key === 'Enter') {
     openSibling(sibHl);
     return true;
   }
-  if (/^[1-9]$/.test(event.key) && sibList[Number(event.key) - 1]) {
-    openSibling(Number(event.key) - 1);
+  const numbered = /^[1-9]$/.test(event.key) ? sibList.findIndex((item) => item.number === Number(event.key)) : -1;
+  if (numbered >= 0) {
+    openSibling(numbered);
     return true;
   }
   return false;

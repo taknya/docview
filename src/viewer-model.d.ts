@@ -30,7 +30,15 @@ export interface Box {
   files: Entry[];
 }
 export function boxesOf(entries: readonly Entry[]): Box[];
-export function siblingsOf(entries: readonly Entry[], entry: Entry | null): Entry[];
+export interface Document {
+  key: string;
+  /** 最新の版 */
+  entry: Entry;
+  /** 版の新しい順（先頭が最新） */
+  versions: Entry[];
+}
+export function siblingsOf(entries: readonly Entry[], entry: Entry | null): Document[];
+export function versionLabel(entry: Entry): string;
 export function refsFor(entries: readonly Entry[], entry: Entry): string[];
 export function fileLabel(entry: Entry): string;
 export function searchBoxes(boxes: readonly Box[], query: string, maxFiles?: number): { box: Box; files: Entry[] }[];

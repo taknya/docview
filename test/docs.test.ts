@@ -24,6 +24,7 @@ import {
   siblingsOf,
   titleOf,
   escapeTarget,
+  versionLabel,
 } from '../src/viewer-model.js';
 
 const NAMESPACES = [{ prefix: 'ABC-', directory: 'Issues', kind: 'issue' as const }];
@@ -233,7 +234,7 @@ test('画面：資料の箱は資料1本が1行（更新順）で、#idと#id/�
     ['k7m2qx', 'b.html', '箱の題'],
     ['k7m2qx', '箱の題', '箱の題'],
   ]);
-  assert.deepEqual(siblingsOf(entries, entries[0]).map((entry) => entry.file), ['a.md', 'b.html', 'index.html']);
+  assert.deepEqual(siblingsOf(entries, entries[0]).map((doc) => doc.entry.file), ['a.md', 'b.html', 'index.html']);
   assert.deepEqual(siblingsOf(entries, { id: 'ABC-7', file: 'a.html', mtime: 1 }), []);
   assert.equal(hashFor(entries[0]), '#k7m2qx');
   assert.equal(hashFor(entries[1]), '#k7m2qx/a.md');
@@ -248,6 +249,37 @@ test('画面：資料の箱は資料1本が1行（更新順）で、#idと#id/�
   // 探す：箱の題・ファイル名でも当たる
   assert.deepEqual(searchBoxes(rows, 'k7m2qx a.md').map((row) => row.box.title), ['調べたこと']);
   assert.equal(searchBoxes(rows, '箱の題').length, 3);
+});
+
+test('画面：版（末尾の-v2・頭の番号）は1つの資料にまとめ、一覧と同じ箱の資料には版の番号が最大のものだけを出す。前の版のURLは開ける', () => {
+  const doc = (file: string, mtime: number) => ({ id: 'k7m2qx', file, mtime, kind: 'doc' as const });
+  const entries = [
+    // 更新時刻では決めない：古い版を後から直しても、最新はv10
+    doc('s.html', 9000),
+    doc('s-v7.html', 2000),
+    doc('s-v7-v2.html', 3000),
+    doc('s-v8.html', 4000),
+    doc('s-v10.html', 5000),
+    // 番号が同じ（頭の番号だけが違う）ときは、更新が新しいほう
+    doc('7-spec.html', 100),
+    doc('3-spec.html', 200),
+    // 拡張子が違えば別の資料。取ると名前が空になるものは取らない
+    doc('s.md', 50),
+    doc('-v2.html', 40),
+    doc('-v3.html', 30),
+  ];
+  const documents = siblingsOf(entries, entries[0]);
+  assert.deepEqual(documents.map((item) => item.entry.file), ['s-v10.html', '3-spec.html', 's.md', '-v2.html', '-v3.html']);
+  assert.deepEqual(documents[0].versions.map(versionLabel), ['v10', 'v8', 'v7-v2', 'v7', 'v1']);
+  assert.deepEqual(documents[1].versions.map((entry) => entry.file), ['3-spec.html', '7-spec.html']);
+  const rows = boxesOf(entries);
+  assert.deepEqual(rows.map((row) => row.files[0].file).sort(), documents.map((item) => item.entry.file).sort());
+  assert.equal(searchBoxes(rows, 's-v7').length, 0);
+  assert.equal(findEntry(entries, 'k7m2qx/s-v7.html')?.file, 's-v7.html');
+  // #IDの開き方は変えない（index.htmlが無ければ更新が最新の1本）
+  assert.equal(findEntry(entries, 'k7m2qx')?.file, 's.html');
+  // 別の箱の同じ名前はまとめない
+  assert.equal(boxesOf([doc('a.html', 1), { ...doc('a-v2.html', 2), id: 'zz9zz9' }]).length, 2);
 });
 
 test('.md：読める形のHTMLに変換して配れ、題は最初の#見出し（コードの囲みの中は除く）', () => {
