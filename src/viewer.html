@@ -123,6 +123,9 @@ iframe[hidden]{display:none}
 <div class="toast" id="toast" role="status"></div>
 <script type="module">
 import { boxesOf, configureIds, entryKey, fileLabel, findEntry, formatAgo, formatTime, hashFor, isDocId, isExternalMediaDisconnected, isMarkdown, isUnread, keyFromHash, latestEntry, linearUrl, refsFor, routeFor, searchBoxes, siblingsOf, stepIndex, escapeTarget, titleOf, versionLabel } from '/__viewer/model.js?v=__VERSION__';
+import { watchLinks } from '/__viewer/links.js?v=__VERSION__';
+
+watchLinks(document);
 
 const ids = await (await fetch('/__viewer/ids.json', { cache: 'no-store' })).json();
 configureIds(ids);
@@ -209,8 +212,6 @@ function refChips(refs) {
     chip.textContent = ref;
     if (url) {
       chip.href = url;
-      chip.target = '_blank';
-      chip.rel = 'noopener';
       chip.title = 'Linearで開く';
     }
     $('refs').append(chip);

@@ -108,7 +108,15 @@ const VIEWER_ASSETS: Record<string, { body: Buffer; type: string }> = {
     body: readFileSync(new URL('./viewer-model.js', import.meta.url)),
     type: 'text/javascript; charset=utf-8',
   },
+  '/__viewer/links.js': {
+    body: readFileSync(new URL('./link-policy.js', import.meta.url)),
+    type: 'text/javascript; charset=utf-8',
+  },
 };
+// 資料の <base> に関わらず、今の docview と同じ origin から読み込む。
+const documentLinkScript = Buffer.from(
+  `\n<script type="module">const { watchLinks } = await import(location.origin + '/__viewer/links.js?v=${sourceTreeSha.slice(0, 12)}'); watchLinks(document);</script>\n`,
+);
 const dataRoots: DataRoots = config.dataRoots ?? {};
 // 共有ドライブ・外付けHDDのfsは、すべてworker threadで行う。このthreadはfsを同期で呼ばない
 // （Driveの読みが数秒止まっても、応答が止まらないように）。
@@ -349,7 +357,10 @@ async function sendMarkdown(
     }
   }
   if (response.destroyed) return;
-  const body = Buffer.from(markdownPage(source, path.basename(file.absolutePath, '.md')));
+  const body = Buffer.concat([
+    Buffer.from(markdownPage(source, path.basename(file.absolutePath, '.md'))),
+    documentLinkScript,
+  ]);
   response.writeHead(200, {
     'content-type': 'text/html; charset=utf-8',
     'content-length': body.length,
@@ -373,9 +384,10 @@ function sendFile(
   file: { absolutePath: string; extension: string; size: number },
 ): void {
   const stats = { size: file.size };
+  const addLinkScript = file.extension === '.html' || file.extension === '.htm';
   let range: { start: number; end: number } | null;
   try {
-    range = requestedRange(request.headers.range, stats.size);
+    range = addLinkScript ? null : requestedRange(request.headers.range, stats.size);
   } catch {
     response.writeHead(416, { 'content-range': `bytes */${stats.size}` });
     response.end();
@@ -385,15 +397,15 @@ function sendFile(
   const end = range?.end ?? stats.size - 1;
   const headers = {
     'content-type': MIME_TYPES[file.extension],
-    'content-length': Math.max(0, end - start + 1),
-    'accept-ranges': 'bytes',
+    'content-length': Math.max(0, end - start + 1) + (addLinkScript ? documentLinkScript.length : 0),
+    ...(!addLinkScript ? { 'accept-ranges': 'bytes' } : {}),
     ...(range ? { 'content-range': `bytes ${start}-${end}/${stats.size}` } : {}),
     'cache-control': 'no-store',
     'x-content-type-options': 'nosniff',
   };
   if (request.method === 'HEAD' || stats.size === 0) {
     response.writeHead(range ? 206 : 200, headers);
-    response.end();
+    response.end(request.method === 'GET' && addLinkScript ? documentLinkScript : undefined);
     return;
   }
   let settled = false;
@@ -445,7 +457,15 @@ function sendFile(
       const first = current.read() as Buffer | null;
       if (first) response.write(first);
       // 途中の失敗・client切断で、双方を閉じる（errorは受けるので、processは落ちない）
-      pipeline(current, response, () => {});
+      if (addLinkScript) {
+        // 末尾に足すと、ファイル冒頭の doctype はそのままブラウザに届く。
+        pipeline(current, async function* (chunks) {
+          yield* chunks;
+          yield documentLinkScript;
+        }, response, () => {});
+      } else {
+        pipeline(current, response, () => {});
+      }
     });
   };
   attempt(1);

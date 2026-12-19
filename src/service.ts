@@ -59,6 +59,7 @@ const RUNTIME_FILES = [
   'issue-titles.ts',
   'viewer.html',
   'viewer-model.js',
+  'link-policy.js',
 ];
 
 export interface DocviewPaths {

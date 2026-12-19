@@ -65,6 +65,7 @@ skill `visualize` から移した道具の決まり。見せ方は skill `visual
 - **箱**：資料は1つが1つの箱。`docview new --title "題" --page <名前> [--ref item:N] [--ref SOL-N]` で作り、HTMLは箱の`<名前>.html`（`index.html`は置かない。既存の`index.html`のある箱はこれまでどおり）。箱の直下＝見せる資料（`.html`・`.md`。資料ごとに一覧に載り、版はまとめる）、サブフォルダ＝部品（一覧に出さない）。画像・部品は同じ箱に置く（ownerの決定 2026-12-05、item 518）。直しは同じページを上書きする。版を分けるのは「前を残して」と言われた・OKした版を後で変える・案を作り直して前と見比べて選ぶ、のときだけで、名前は`<同じ名前>-v2.html`。
 - **渡す**：`docview new` が返した URL（`http://localhost:41783/#<ID>`）を `[題（ID）](URL)` で渡す。`docview resolve <ID>` でも得られる。渡す前に `docview ensure-running --confirm`。
 - **リンクの形**：必ずビューア経由（`#<ID>`）で渡す。箱の中の別ページは `#<ID>/<ファイル名>`（例：`http://localhost:41783/#zc4cdg/5-diff.html`。開くことを確かめた）。`http://localhost:41783/<ID>/<ファイル>.html` の直リンクは、ビューアの帯が消えて他の資料へ移れないので渡さない。
+- **リンクを開くタブ**：HTML・Markdown資料とビューアの帯では、docview と異なるオリジンへの HTTP・HTTPS リンクは新しいタブで開く（`target="_blank" rel="noopener noreferrer"`）。`#<ID>`、`#<ID>/<ファイル名>`、相対リンクなど、docview 内へのリンクは同じタブで開く。帯の「資料だけを新しいタブで開く」ボタンでは、資料を別タブに開ける。
 - **外へ見せる**：人間が求めたときだけ `docview publish`。開けなければ `ensure-running --confirm` の後にもう一度 publish。domain は `sapilio-visual.ngrok.app` だけ（Google OAuth の許可リストがある）。tunnel の設定と許可リストは変えない。求められていないのに公開しない。
 - **音声・動画・画像**：共有ドライブへ写さず、HTMLから `/data/pipeline/…`・`/data/shorts/…`・`/data/issues/…` で HDD の元の置き場を指す（例：`<audio src="/data/pipeline/runs/episodes/<run>/phases/narrate/audio.m4a">`）。HDD が外れている間は再生できず、上部に帯が出る。
 

@@ -7,6 +7,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 
 import { createIllustrationIndex } from '../src/index-scan.ts';
+import { applyLinkTarget } from '../src/link-policy.js';
 import { markdownPage, markdownTitle } from '../src/markdown.ts';
 import { createDoc, generateDocId } from '../src/new-doc.ts';
 import { resolveServedFile, setNamespaces } from '../src/path-policy.ts';
@@ -297,6 +298,37 @@ test('.md：読める形のHTMLに変換して配れ、題は最初の#見出し
   assert.match(page, /<li>一<\/li>/);
   assert.match(page, /<table>/);
   assert.match(markdownPage('見出しなし', 'n'), /<title>n<\/title>/);
+});
+
+test('リンク：外部のHTTP・HTTPSを新しいタブで開き、内部リンクの開き方は変えない', () => {
+  const origin = 'https://viewer.example.com';
+  const base = `${origin}/aaaaaa/index.html`;
+  function linkWith(href: string, target: string, rel: string) {
+    const attrs = new Map([['href', href], ['target', target], ['rel', rel]]);
+    const link = {
+      getAttribute: (name: string) => attrs.get(name) ?? null,
+      setAttribute: (name: string, value: string) => attrs.set(name, value),
+      removeAttribute: (name: string) => attrs.delete(name),
+    };
+    return { attrs, link };
+  }
+  for (const href of ['http://viewer.example.com', 'https://other.example.com/page', '//other.example.com']) {
+    const { attrs, link } = linkWith(href, '_self', 'nofollow opener');
+    applyLinkTarget(link, base, origin);
+    assert.equal(attrs.get('href'), href);
+    assert.equal(attrs.get('target'), '_blank');
+    assert.equal(attrs.get('rel'), 'nofollow noopener noreferrer');
+
+    attrs.set('href', 'other.html');
+    applyLinkTarget(link, base, origin);
+    assert.equal(attrs.get('target'), '_self');
+    assert.equal(attrs.get('rel'), 'nofollow opener');
+  }
+  for (const href of ['#aaaaaa', '#aaaaaa/page.md', '/#aaaaaa', 'other.html', `${origin}/#aaaaaa`, 'mailto:team@example.com', 'https://[']) {
+    const { attrs, link } = linkWith(href, '_self', 'nofollow');
+    applyLinkTarget(link, base, origin);
+    assert.deepEqual(Object.fromEntries(attrs), { href, target: '_self', rel: 'nofollow' });
+  }
 });
 
 test('旧のDocsだけの根では、Docsに作り、Docsの箱も一覧と解決に載る。Reportsができたら、そちらに作る', async () => {
