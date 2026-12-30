@@ -218,7 +218,7 @@ function refChips(refs) {
   }
 }
 
-function renderBar() {
+function renderBar(updateSiblings = true) {
   const here = current?.id ?? boxId;
   const count = boxes.filter(
     (box) => unreadBox(box) && !(box.kind === 'old' ? box.id === here : box.files.some((file) => current && entryKey(file) === entryKey(current))),
@@ -265,7 +265,7 @@ function renderBar() {
   $('infoupdrow').hidden = subject.mtime <= 0;
   $('upd').classList.toggle('new', justUpdated);
   document.title = `${current ? titleOf(current) : (box?.title ?? boxId)} · Docview`;
-  if (!$('sibs').hidden) renderSiblings();
+  if (updateSiblings && !$('sibs').hidden) renderSiblings();
 }
 
 // 旧の箱を開いたとき：箱の直下のHTMLの一覧（新しい順・題が無ければファイル名）
@@ -322,7 +322,7 @@ function note(value) {
   return el;
 }
 
-function renderList() {
+function renderList(revealSelection = true) {
   const matched = searchBoxes(boxes, $('query').value);
   shown = matched.slice(0, MAX_ROWS);
   hl = Math.min(hl, Math.max(0, shown.length - 1));
@@ -374,7 +374,7 @@ function renderList() {
   });
   if (matched.length === 0) host.append(note(entries.length === 0 ? '資料がありません' : '見つかりません'));
   else if (matched.length > shown.length) host.append(note(`ほか ${matched.length - shown.length} 件。絞り込んでください`));
-  host.querySelector('.hl')?.scrollIntoView({ block: 'nearest' });
+  if (revealSelection) host.querySelector('.hl')?.scrollIntoView({ block: 'nearest' });
 }
 
 const isHere = (entry) => Boolean(current) && entryKey(entry) === entryKey(current);
@@ -615,7 +615,9 @@ async function refreshExternalMedia() {
 async function poll() {
   reloadIfNewVersion();
   refreshExternalMedia();
+  const previousEntries = JSON.stringify(entries);
   if (!(await refresh())) return;
+  const listChanged = previousEntries !== JSON.stringify(entries);
   // 開いている資料が直ったら、その場で読み直す。題・関係が後から読めたときも、帯に反映する
   if (current) {
     const fresh = entries.find((entry) => entryKey(entry) === entryKey(current));
@@ -630,9 +632,9 @@ async function poll() {
       markSeen(fresh);
     }
   }
-  renderBar();
-  if (boxId && !current) renderBoxView();
-  if (paletteOpen()) renderList();
+  renderBar(listChanged);
+  if (listChanged && boxId && !current) renderBoxView();
+  if (listChanged && paletteOpen()) renderList(false);
 }
 
 $('find').addEventListener('click', () => palette(true));
